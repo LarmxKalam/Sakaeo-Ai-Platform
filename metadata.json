@@ -1,0 +1,6 @@
+{
+  "name": "Sakaeo AI Local Guide",
+  "description": "ระบบ AI อัจฉริยะแนะนำการท่องเที่ยว อาหาร วัฒนธรรม และวางแผนการเดินทางจังหวัดสระแก้วสไตล์ Open WebUI พร้อมระบบค้นหา RAG และ Knowledge Base ครบวงจร",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
