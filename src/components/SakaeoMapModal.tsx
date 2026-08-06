@@ -31,15 +31,22 @@ import {
   Layers,
   Info,
   Camera,
-  Share2,
+  Copy,
+  Check,
   SlidersHorizontal,
   Map as MapIcon,
   ArrowRight,
   LocateFixed,
-  Eye
+  Eye,
+  ShieldCheck,
+  Phone,
+  AlertTriangle,
+  Maximize2,
+  Minimize2,
+  Calendar
 } from 'lucide-react';
 
-import { SAKAEO_REAL_PHOTOS, getRealImageUrlsForPlace } from '../data/sakaeoRealPhotos';
+import { getRealImageUrlsForPlace } from '../data/sakaeoRealPhotos';
 
 interface SakaeoMapModalProps {
   isOpen: boolean;
@@ -48,7 +55,7 @@ interface SakaeoMapModalProps {
   selectedPlace?: KnowledgeItem | null;
 }
 
-// Fallback images categorized by place type
+// Category images fallback
 const CATEGORY_DEFAULT_IMAGES: Record<KnowledgeCategory, string[]> = {
   attraction: [
     'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1200&q=80',
@@ -91,63 +98,68 @@ function getPlaceGallery(item: KnowledgeItem): string[] {
     return realImgs;
   }
   return CATEGORY_DEFAULT_IMAGES[item.category] || [
-    'https://upload.wikimedia.org/wikipedia/commons/thumb/d/d7/Prasat_Sdok_Kok_Thom_%28I%29.jpg/1280px-Prasat_Sdok_Kok_Thom_%28I%29.jpg'
+    'https://images.unsplash.com/photo-1599818817290-7d7d06cb55eb?auto=format&fit=crop&w=1200&q=80'
   ];
 }
 
-// Distance & Travel Time Matrix between Sa Kaeo Hubs
+// Distance & Travel Matrix between Sa Kaeo Hubs
 const DISTANCE_MATRIX: Record<string, Record<string, { km: number; min: number }>> = {
   'att-pangsida': {
     'att-khao-chakan': { km: 42, min: 45 },
     'att-sdok-kok-thom': { km: 75, min: 65 },
     'att-lalu': { km: 85, min: 75 },
     'market-rong-kluea': { km: 68, min: 55 },
-    'att-tham-nam-khao-shiva': { km: 65, min: 55 }
+    'att-tham-nam-khao-shiva': { km: 65, min: 55 },
+    'food-ยายต๊าม': { km: 58, min: 50 }
   },
   'att-khao-chakan': {
     'att-pangsida': { km: 42, min: 45 },
     'att-sdok-kok-thom': { km: 65, min: 55 },
     'att-lalu': { km: 90, min: 80 },
     'market-rong-kluea': { km: 58, min: 50 },
-    'att-tham-nam-khao-shiva': { km: 38, min: 35 }
+    'att-tham-nam-khao-shiva': { km: 38, min: 35 },
+    'food-ยายต๊าม': { km: 54, min: 48 }
   },
   'att-sdok-kok-thom': {
     'att-pangsida': { km: 75, min: 65 },
     'att-khao-chakan': { km: 65, min: 55 },
     'att-lalu': { km: 32, min: 30 },
     'market-rong-kluea': { km: 35, min: 30 },
-    'att-tham-nam-khao-shiva': { km: 70, min: 60 }
+    'att-tham-nam-khao-shiva': { km: 70, min: 60 },
+    'food-ยายต๊าม': { km: 34, min: 30 }
   },
   'market-rong-kluea': {
     'att-pangsida': { km: 68, min: 55 },
     'att-khao-chakan': { km: 58, min: 50 },
     'att-sdok-kok-thom': { km: 35, min: 30 },
     'att-lalu': { km: 52, min: 45 },
-    'att-tham-nam-khao-shiva': { km: 48, min: 40 }
+    'att-tham-nam-khao-shiva': { km: 48, min: 40 },
+    'food-ยายต๊าม': { km: 6, min: 10 }
   },
   'att-lalu': {
     'att-pangsida': { km: 85, min: 75 },
     'att-khao-chakan': { km: 90, min: 80 },
     'att-sdok-kok-thom': { km: 32, min: 30 },
     'market-rong-kluea': { km: 52, min: 45 },
-    'att-tham-nam-khao-shiva': { km: 85, min: 75 }
+    'att-tham-nam-khao-shiva': { km: 85, min: 75 },
+    'food-ยายต๊าม': { km: 50, min: 45 }
   }
 };
 
 function getDistanceEstimate(fromId: string, toId: string) {
   if (fromId === toId) return { km: 0, min: 0 };
-  return DISTANCE_MATRIX[fromId]?.[toId] || { km: 38, min: 35 };
+  return DISTANCE_MATRIX[fromId]?.[toId] || DISTANCE_MATRIX[toId]?.[fromId] || { km: 38, min: 35 };
 }
 
 // Coordinate projection bounds for Sa Kaeo Province
 const MAP_BOUNDS = {
-  minLat: 13.30,
-  maxLat: 14.20,
-  minLng: 101.90,
-  maxLng: 102.85,
+  minLat: 13.20,
+  maxLat: 14.22,
+  minLng: 101.88,
+  maxLng: 102.90,
 };
 
-function projectGeoToSvg(lat: number, lng: number, width: number = 1000, height: number = 650, pad: number = 75) {
+function projectGeoToSvg(lat: number, lng: number, width: number = 1000, height: number = 680, pad: number = 65) {
   const normX = Math.max(0, Math.min(1, (lng - MAP_BOUNDS.minLng) / (MAP_BOUNDS.maxLng - MAP_BOUNDS.minLng)));
   const normY = Math.max(0, Math.min(1, 1 - (lat - MAP_BOUNDS.minLat) / (MAP_BOUNDS.maxLat - MAP_BOUNDS.minLat)));
   return {
@@ -155,6 +167,131 @@ function projectGeoToSvg(lat: number, lng: number, width: number = 1000, height:
     y: pad + normY * (height - pad * 2)
   };
 }
+
+// District geographical boundary polygons with unique thematic tints and detailed metadata
+interface DistrictPolygonData {
+  name: DistrictName;
+  nameEn: string;
+  color: string;
+  fillColor: string;
+  strokeColor: string;
+  labelX: number;
+  labelY: number;
+  path: string;
+  highlight: string;
+  areaKm2: string;
+}
+
+const DISTRICT_POLYGONS: DistrictPolygonData[] = [
+  {
+    name: 'เมืองสระแก้ว',
+    nameEn: 'Mueang Sa Kaeo',
+    color: '#10B981',
+    fillColor: 'rgba(16, 185, 129, 0.08)',
+    strokeColor: '#10B981',
+    labelX: 240,
+    labelY: 230,
+    path: 'M 90,140 L 220,100 L 390,110 L 410,230 L 340,330 L 260,340 L 150,330 L 80,240 Z',
+    highlight: 'อุทยานฯ ปางสีดา • เทศกาลดูผีเสื้อ • ศาลหลักเมือง',
+    areaKm2: '1,957'
+  },
+  {
+    name: 'วัฒนานคร',
+    nameEn: 'Watthana Nakhon',
+    color: '#06B6D4',
+    fillColor: 'rgba(6, 182, 212, 0.08)',
+    strokeColor: '#06B6D4',
+    labelX: 470,
+    labelY: 260,
+    path: 'M 390,110 L 610,130 L 630,260 L 580,340 L 470,360 L 340,330 L 410,230 Z',
+    highlight: 'อ่างเก็บน้ำพระปรง • ล่องแพ • ชมนกอ้ายงั่ว',
+    areaKm2: '1,532'
+  },
+  {
+    name: 'ตาพระยา',
+    nameEn: 'Ta Phraya',
+    color: '#F59E0B',
+    fillColor: 'rgba(245, 158, 11, 0.08)',
+    strokeColor: '#F59E0B',
+    labelX: 740,
+    labelY: 160,
+    path: 'M 610,130 L 730,90 L 910,120 L 930,220 L 780,240 L 630,260 Z',
+    highlight: 'ละลุ เสาดินแกรนด์แคนยอน • มรดกโลกผืนป่าดงใหญ่',
+    areaKm2: '643'
+  },
+  {
+    name: 'โคกสูง',
+    nameEn: 'Khok Sung',
+    color: '#8B5CF6',
+    fillColor: 'rgba(139, 92, 246, 0.08)',
+    strokeColor: '#8B5CF6',
+    labelX: 760,
+    labelY: 290,
+    path: 'M 630,260 L 780,240 L 930,220 L 930,330 L 840,350 L 670,350 L 630,260 Z',
+    highlight: 'ปราสาทสด๊กก็อกธม • อารยธรรมขอมโบราณ',
+    areaKm2: '439'
+  },
+  {
+    name: 'อรัญประเทศ',
+    nameEn: 'Aranyaprathet',
+    color: '#F43F5E',
+    fillColor: 'rgba(244, 63, 94, 0.08)',
+    strokeColor: '#F43F5E',
+    labelX: 710,
+    labelY: 400,
+    path: 'M 580,340 L 670,350 L 840,350 L 900,380 L 870,440 L 760,450 L 590,440 Z',
+    highlight: 'ตลาดโรงเกลือ • อาหารญวนดั้งเดิม • ด่านพรมแดนคลองลึก',
+    areaKm2: '821'
+  },
+  {
+    name: 'เขาฉกรรจ์',
+    nameEn: 'Khao Chakan',
+    color: '#22C55E',
+    fillColor: 'rgba(34, 197, 94, 0.08)',
+    strokeColor: '#22C55E',
+    labelX: 240,
+    labelY: 380,
+    path: 'M 150,330 L 260,340 L 340,330 L 360,420 L 280,430 L 140,420 L 130,360 Z',
+    highlight: 'เขาฉกรรจ์ • ค้างคาวนับล้านตัว • วัดถ้ำเขาฉกรรจ์',
+    areaKm2: '774'
+  },
+  {
+    name: 'วังน้ำเย็น',
+    nameEn: 'Wang Nam Yen',
+    color: '#3B82F6',
+    fillColor: 'rgba(59, 130, 246, 0.08)',
+    strokeColor: '#3B82F6',
+    labelX: 260,
+    labelY: 470,
+    path: 'M 140,420 L 280,430 L 360,420 L 400,500 L 320,520 L 190,510 L 150,460 Z',
+    highlight: 'สหกรณ์โคนมวังน้ำเย็น • ถ้ำเพชรโพธิ์ทอง',
+    areaKm2: '695'
+  },
+  {
+    name: 'คลองหาด',
+    nameEn: 'Khlong Hat',
+    color: '#A855F7',
+    fillColor: 'rgba(168, 85, 247, 0.08)',
+    strokeColor: '#A855F7',
+    labelX: 570,
+    labelY: 510,
+    path: 'M 470,360 L 580,340 L 590,440 L 760,450 L 780,540 L 660,590 L 500,580 L 400,500 L 360,420 Z',
+    highlight: 'ถ้ำน้ำเขาศิวะ (ลอยคอ 350 ม.) • สวนส้มโอหวานคลองหาด',
+    areaKm2: '417'
+  },
+  {
+    name: 'วังสมบูรณ์',
+    nameEn: 'Wang Sombun',
+    color: '#EAB308',
+    fillColor: 'rgba(234, 179, 8, 0.08)',
+    strokeColor: '#EAB308',
+    labelX: 330,
+    labelY: 580,
+    path: 'M 190,510 L 320,520 L 400,500 L 500,580 L 450,640 L 260,640 L 180,590 Z',
+    highlight: 'สวนทุเรียนสระแก้ว • เกษตรอินทรีย์ • วิถีชุมชนพอเพียง',
+    areaKm2: '378'
+  }
+];
 
 export const SakaeoMapModal: React.FC<SakaeoMapModalProps> = ({
   isOpen,
@@ -172,33 +309,35 @@ export const SakaeoMapModal: React.FC<SakaeoMapModalProps> = ({
   );
   const [activeImageIndex, setActiveImageIndex] = useState<number>(0);
   const [hoveredPlace, setHoveredPlace] = useState<KnowledgeItem | null>(null);
+  const [hoveredDistrict, setHoveredDistrict] = useState<DistrictName | null>(null);
 
-  // Accordion / Collapsible drawer states
-  const [isFilterPanelOpen, setIsFilterPanelOpen] = useState<boolean>(false);
-  const [accordionDistrictOpen, setAccordionDistrictOpen] = useState<boolean>(true);
-  const [accordionCategoryOpen, setAccordionCategoryOpen] = useState<boolean>(false);
-  const [accordionRouteOpen, setAccordionRouteOpen] = useState<boolean>(false);
-
-  // Route calculation states
-  const [routeFrom, setRouteFrom] = useState<string>('att-pangsida');
-  const [routeTo, setRouteTo] = useState<string>('att-khao-chakan');
-  const [showRouteLine, setShowRouteLine] = useState<boolean>(true);
-
-  // Map view controls
+  // Map layer controls
+  const [showDistricts, setShowDistricts] = useState<boolean>(true);
+  const [showHighways, setShowHighways] = useState<boolean>(true);
+  const [showLabels, setShowLabels] = useState<boolean>(true);
   const [zoomLevel, setZoomLevel] = useState<number>(1);
   const [panOffset, setPanOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [mapTheme, setMapTheme] = useState<'minimal' | 'terrain' | 'dark'>('minimal');
-  const [mobileTab, setMobileTab] = useState<'map' | 'details' | 'filter'>('map');
 
-  // Reset active place when initial prop changes
+  // UI state
+  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
+  const [mobileViewMode, setMobileViewMode] = useState<'map' | 'list' | 'route'>('map');
+  const [mobileDrawerState, setMobileDrawerState] = useState<'collapsed' | 'peek' | 'expanded'>('peek');
+  const [copiedGps, setCopiedGps] = useState<boolean>(false);
+
+  // Route calculation states
+  const [isRouteMode, setIsRouteMode] = useState<boolean>(false);
+  const [routeFrom, setRouteFrom] = useState<string>('att-pangsida');
+  const [routeTo, setRouteTo] = useState<string>('att-khao-chakan');
+
+  // Sync selected place from props
   useEffect(() => {
     if (initialSelectedPlace) {
       setActivePlace(initialSelectedPlace);
       setActiveImageIndex(0);
+      setMobileDrawerState('peek');
     }
   }, [initialSelectedPlace]);
 
-  // Reset gallery image index when active place changes
   useEffect(() => {
     setActiveImageIndex(0);
   }, [activePlace?.id]);
@@ -238,51 +377,57 @@ export const SakaeoMapModal: React.FC<SakaeoMapModalProps> = ({
     return `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(fromItem.name + ' สระแก้ว')}&destination=${encodeURIComponent(toItem.name + ' สระแก้ว')}`;
   };
 
-  // Category Icon & Accent Mapping (Apple Maps & Linear refined style)
+  const handleCopyGps = (place: KnowledgeItem) => {
+    navigator.clipboard.writeText(`${place.coordinates.lat}, ${place.coordinates.lng}`);
+    setCopiedGps(true);
+    setTimeout(() => setCopiedGps(false), 2000);
+  };
+
+  // Category Icon & Accent Mapping
   const getCategoryConfig = (cat: KnowledgeCategory) => {
     switch (cat) {
       case 'food':
         return {
           icon: UtensilsCrossed,
-          label: 'อาหาร & ของกิน',
+          label: 'ของกิน & อาหารญวน',
           accent: '#F59E0B',
-          bgSoft: 'bg-amber-500/10 text-amber-300 border-amber-500/20'
+          bgBadge: 'bg-amber-500/20 text-amber-300 border-amber-500/30'
         };
       case 'cafe':
         return {
           icon: Coffee,
-          label: 'คาเฟ่ & เครื่องดื่ม',
+          label: 'คาเฟ่ & ชิล',
           accent: '#EC4899',
-          bgSoft: 'bg-pink-500/10 text-pink-300 border-pink-500/20'
+          bgBadge: 'bg-pink-500/20 text-pink-300 border-pink-500/30'
         };
       case 'hotel':
         return {
           icon: Hotel,
           label: 'โรงแรม & ที่พัก',
           accent: '#818CF8',
-          bgSoft: 'bg-indigo-500/10 text-indigo-300 border-indigo-500/20'
+          bgBadge: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/30'
         };
       case 'history_temple':
         return {
           icon: Landmark,
-          label: 'ประวัติศาสตร์ & วัด',
+          label: 'วัด & ประวัติศาสตร์',
           accent: '#A78BFA',
-          bgSoft: 'bg-purple-500/10 text-purple-300 border-purple-500/20'
+          bgBadge: 'bg-purple-500/20 text-purple-300 border-purple-500/30'
         };
       case 'otop_market':
         return {
           icon: ShoppingBag,
           label: 'ตลาด & ของฝาก',
           accent: '#10B981',
-          bgSoft: 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
+          bgBadge: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
         };
       case 'attraction':
       default:
         return {
           icon: TreePine,
           label: 'ธรรมชาติ & ท่องเที่ยว',
-          accent: '#22D3EE',
-          bgSoft: 'bg-cyan-500/10 text-cyan-300 border-cyan-500/20'
+          accent: '#06B6D4',
+          bgBadge: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/30'
         };
     }
   };
@@ -291,570 +436,509 @@ export const SakaeoMapModal: React.FC<SakaeoMapModalProps> = ({
 
   return (
     <div
-      id="sakaeo-luxury-map-backdrop"
-      className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-3 md:p-6 bg-black/85 backdrop-blur-2xl overflow-hidden font-sans text-zinc-100 animate-in fade-in duration-200"
+      id="sakaeo-map-backdrop"
+      className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-2 md:p-4 lg:p-6 bg-black/85 backdrop-blur-md overflow-hidden font-sans text-zinc-100 animate-in fade-in duration-200"
       onClick={onClose}
     >
-      {/* Main Luxury Dark Minimal Container (Apple Vision Pro & Linear Glassmorphism) */}
       <div
-        id="sakaeo-map-window-frame"
+        id="sakaeo-map-window"
         onClick={e => e.stopPropagation()}
-        className="w-full h-full max-w-[1580px] max-h-[96vh] flex flex-col bg-[#0A0A0A]/95 sm:rounded-[24px] border border-white/[0.08] shadow-[0_24px_80px_rgba(0,0,0,0.8)] overflow-hidden relative"
+        className="w-full h-full max-w-[1600px] max-h-[100dvh] sm:max-h-[96vh] flex flex-col bg-[#0C0D11] sm:rounded-2xl border border-white/10 shadow-[0_24px_80px_rgba(0,0,0,0.8)] overflow-hidden relative"
       >
-        {/* Subtle Ambient Background Gradient */}
-        <div className="absolute top-0 right-1/4 w-[600px] h-[350px] bg-emerald-500/[0.03] rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute bottom-0 left-1/4 w-[500px] h-[300px] bg-cyan-500/[0.03] rounded-full blur-3xl pointer-events-none" />
-
         {/* ========================================================================= */}
-        {/* TOP GLASS HEADER (Apple Maps / Linear Clean Bar)                         */}
+        {/* 1. TOP HEADER & FILTER BAR                                                */}
         {/* ========================================================================= */}
-        <header className="relative z-30 px-4 sm:px-6 py-3.5 bg-[#111111]/80 border-b border-white/[0.06] backdrop-blur-xl flex items-center justify-between gap-3 sm:gap-4 shrink-0">
-          {/* Left: App Title & Breadcrumb */}
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-2xl bg-zinc-900/90 border border-white/10 flex items-center justify-center text-zinc-200 shadow-sm shrink-0">
-              <Compass className="w-4 h-4 text-emerald-400" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-sm sm:text-base font-semibold text-white tracking-tight leading-none">
-                  แผนที่จังหวัดสระแก้ว
-                </h2>
-                <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-zinc-800/80 text-zinc-300 border border-white/5">
-                  9 อำเภอ • {SAKAEO_KNOWLEDGE_BASE.length} พิกัดสำคัญ
-                </span>
+        <header className="relative z-30 px-3 sm:px-5 py-2.5 bg-[#12131A]/95 border-b border-white/[0.08] backdrop-blur-xl flex flex-col gap-2 shrink-0">
+          <div className="flex items-center justify-between gap-3">
+            {/* Title & Stats */}
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+                <Compass className="w-4 h-4" />
               </div>
-              <p className="text-[11px] text-zinc-400 font-normal hidden sm:block truncate mt-0.5">
-                พิกัดสถานที่ท่องเที่ยว ร้านอาหาร คาเฟ่ และการคำนวณระยะทางแบบแม่นยำ
-              </p>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm sm:text-base font-bold text-white tracking-tight leading-none truncate">
+                    แผนที่ท่องเที่ยวสระแก้ว 9 อำเภอ
+                  </h2>
+                  <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                    <ShieldCheck className="w-3 h-3" /> ข้อมูลจริง {SAKAEO_KNOWLEDGE_BASE.length} พิกัด
+                  </span>
+                </div>
+              </div>
             </div>
-          </div>
 
-          {/* Center/Right: Quick Search & District Pill Bar */}
-          <div className="hidden lg:flex items-center gap-2 bg-zinc-900/80 p-1 rounded-2xl border border-white/[0.06]">
-            {/* Quick District Selector */}
-            <button
-              onClick={() => setActiveDistrict('all')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all ${
-                activeDistrict === 'all'
-                  ? 'bg-zinc-800 text-white shadow-xs border border-white/10'
-                  : 'text-zinc-400 hover:text-zinc-200'
-              }`}
-            >
-              ทั้งหมด
-            </button>
-            {SAKAEO_DISTRICTS.slice(0, 5).map(dist => (
+            {/* Quick Actions & Layer Toggles */}
+            <div className="flex items-center gap-1.5">
+              {/* Search Toggle / Mini Input */}
+              <div className="relative hidden md:block w-48 lg:w-60">
+                <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400" />
+                <input
+                  type="text"
+                  placeholder="ค้นหาชื่อสถานที่, อำเภอ..."
+                  value={searchQuery}
+                  onChange={e => setSearchQuery(e.target.value)}
+                  className="w-full pl-8 pr-7 py-1.5 rounded-xl bg-zinc-900/90 border border-white/10 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-emerald-500/60 transition-colors"
+                />
+                {searchQuery && (
+                  <button
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-200"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
+
+              {/* Layer Toggles (Desktop) */}
+              <div className="hidden lg:flex items-center gap-1 bg-zinc-900/80 p-0.5 rounded-xl border border-white/10 text-xs">
+                <button
+                  onClick={() => setShowDistricts(!showDistricts)}
+                  className={`px-2.5 py-1 rounded-lg transition-all flex items-center gap-1 text-[11px] font-medium ${
+                    showDistricts ? 'bg-zinc-800 text-emerald-300 border border-emerald-500/30' : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                  title="เปิด/ปิด การแสดงขอบเขต 9 อำเภอ"
+                >
+                  <MapIcon className="w-3 h-3" />
+                  <span>ขอบเขตอำเภอ</span>
+                </button>
+                <button
+                  onClick={() => setShowHighways(!showHighways)}
+                  className={`px-2.5 py-1 rounded-lg transition-all flex items-center gap-1 text-[11px] font-medium ${
+                    showHighways ? 'bg-zinc-800 text-cyan-300 border border-cyan-500/30' : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                  title="เปิด/ปิด เส้นทางหลวงสายหลัก 33, 317, 348"
+                >
+                  <Route className="w-3 h-3" />
+                  <span>เส้นทางหลัก</span>
+                </button>
+              </div>
+
+              {/* Route Calc Mode Toggle */}
               <button
-                key={dist.name}
-                onClick={() => setActiveDistrict(dist.name)}
-                className={`px-2.5 py-1.5 rounded-xl text-xs font-medium transition-all ${
-                  activeDistrict === dist.name
-                    ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                    : 'text-zinc-400 hover:text-zinc-200'
+                onClick={() => setIsRouteMode(!isRouteMode)}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5 transition-all ${
+                  isRouteMode
+                    ? 'bg-cyan-500 text-zinc-950 shadow-md font-bold'
+                    : 'bg-zinc-900/80 hover:bg-zinc-800 text-zinc-300 border border-white/10'
                 }`}
               >
-                {dist.name}
+                <Route className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">คำนวณระยะทาง</span>
               </button>
-            ))}
-          </div>
 
-          {/* Right Actions: Filter Drawer Toggle, Mobile Tabs, Close Button */}
-          <div className="flex items-center gap-2">
-            {/* Filter Toggle Button for Left Sidebar */}
-            <button
-              id="map-filter-toggle-btn"
-              onClick={() => setIsFilterPanelOpen(!isFilterPanelOpen)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all flex items-center gap-1.5 border ${
-                isFilterPanelOpen || activeDistrict !== 'all' || selectedCategory !== 'all' || onlyHiddenGems
-                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                  : 'bg-zinc-900/90 text-zinc-300 border-white/[0.06] hover:bg-zinc-800'
-              }`}
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-400" />
-              <span className="hidden sm:inline">ตัวกรอง & การนำทาง</span>
-              {(activeDistrict !== 'all' || selectedCategory !== 'all' || onlyHiddenGems) && (
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-              )}
-            </button>
+              {/* Toggle Sidebar (Desktop) */}
+              <button
+                onClick={() => setIsSidebarOpen(!isSidebarOpen)}
+                className={`hidden md:flex p-1.5 rounded-xl text-xs transition-colors ${
+                  isSidebarOpen ? 'bg-zinc-800 text-zinc-200' : 'bg-zinc-900 text-zinc-400'
+                } border border-white/10`}
+                title="ย่อ/ขยาย ข้อมูลสถานที่"
+              >
+                <SlidersHorizontal className="w-4 h-4" />
+              </button>
 
-            {/* Mobile Tab Switcher */}
-            <div className="flex md:hidden items-center p-0.5 rounded-xl bg-zinc-900 border border-white/10 text-xs">
+              {/* Close Modal Button */}
               <button
-                onClick={() => setMobileTab('map')}
-                className={`px-2 py-1 rounded-lg ${mobileTab === 'map' ? 'bg-zinc-800 text-white font-medium' : 'text-zinc-400'}`}
+                onClick={onClose}
+                className="p-1.5 rounded-xl bg-zinc-900/80 hover:bg-zinc-800 text-zinc-400 hover:text-zinc-100 border border-white/10 transition-colors"
+                title="ปิดหน้าต่างแผนที่"
               >
-                แผนที่
-              </button>
-              <button
-                onClick={() => setMobileTab('details')}
-                className={`px-2 py-1 rounded-lg ${mobileTab === 'details' ? 'bg-zinc-800 text-white font-medium' : 'text-zinc-400'}`}
-              >
-                ข้อมูล
-              </button>
-              <button
-                onClick={() => setMobileTab('filter')}
-                className={`px-2 py-1 rounded-lg ${mobileTab === 'filter' ? 'bg-zinc-800 text-white font-medium' : 'text-zinc-400'}`}
-              >
-                ค้นหา
+                <X className="w-4 h-4" />
               </button>
             </div>
+          </div>
 
-            {/* Close Button */}
+          {/* Quick Filter Horizontal Scrollbar (Districts & Categories) */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none text-xs">
+            {/* All Districts Pill */}
             <button
-              id="close-sakaeo-map-modal-btn"
-              onClick={onClose}
-              className="w-9 h-9 rounded-2xl bg-zinc-900/90 hover:bg-zinc-800 border border-white/[0.08] text-zinc-400 hover:text-white transition-all flex items-center justify-center cursor-pointer"
-              title="ปิดหน้าต่างแผนที่"
+              onClick={() => setActiveDistrict('all')}
+              className={`px-3 py-1 rounded-xl text-[11px] font-semibold whitespace-nowrap transition-all shrink-0 ${
+                activeDistrict === 'all'
+                  ? 'bg-emerald-500 text-zinc-950 shadow-sm'
+                  : 'bg-zinc-900/90 text-zinc-400 hover:text-zinc-200 border border-white/5'
+              }`}
             >
-              <X className="w-4 h-4" />
+              ทุกอำเภอ ({SAKAEO_KNOWLEDGE_BASE.length})
+            </button>
+
+            {/* 9 District Quick Filter Buttons */}
+            {DISTRICT_POLYGONS.map(dist => {
+              const isSelected = activeDistrict === dist.name;
+              const placeCount = SAKAEO_KNOWLEDGE_BASE.filter(p => p.district === dist.name).length;
+              return (
+                <button
+                  key={dist.name}
+                  onClick={() => setActiveDistrict(dist.name)}
+                  className={`px-2.5 py-1 rounded-xl text-[11px] font-medium whitespace-nowrap transition-all shrink-0 flex items-center gap-1.5 border ${
+                    isSelected
+                      ? 'bg-zinc-800 text-white shadow-sm'
+                      : 'bg-zinc-900/60 text-zinc-400 hover:text-zinc-200 border-white/5'
+                  }`}
+                  style={{
+                    borderColor: isSelected ? dist.color : undefined
+                  }}
+                >
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{ backgroundColor: dist.color }}
+                  />
+                  <span>อ.{dist.name}</span>
+                  <span className="text-[10px] opacity-60">({placeCount})</span>
+                </button>
+              );
+            })}
+
+            <div className="w-px h-4 bg-white/10 shrink-0 mx-1" />
+
+            {/* Category Quick Chips */}
+            {[
+              { id: 'all', label: 'ทุกประเภท', icon: Layers },
+              { id: 'attraction', label: 'ท่องเที่ยว', icon: TreePine },
+              { id: 'food', label: 'ของกิน', icon: UtensilsCrossed },
+              { id: 'cafe', label: 'คาเฟ่', icon: Coffee },
+              { id: 'history_temple', label: 'วัด/ประวัติศาสตร์', icon: Landmark },
+              { id: 'otop_market', label: 'ตลาด/ของฝาก', icon: ShoppingBag }
+            ].map(cat => {
+              const Icon = cat.icon;
+              const isSelected = selectedCategory === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  onClick={() => setSelectedCategory(cat.id)}
+                  className={`px-2.5 py-1 rounded-xl text-[11px] font-medium whitespace-nowrap transition-all shrink-0 flex items-center gap-1 border ${
+                    isSelected
+                      ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40'
+                      : 'bg-zinc-900/60 text-zinc-400 hover:text-zinc-200 border-white/5'
+                  }`}
+                >
+                  <Icon className="w-3 h-3 shrink-0" />
+                  <span>{cat.label}</span>
+                </button>
+              );
+            })}
+
+            {/* Hidden Gems Toggle Pill */}
+            <button
+              onClick={() => setOnlyHiddenGems(!onlyHiddenGems)}
+              className={`px-2.5 py-1 rounded-xl text-[11px] font-medium whitespace-nowrap transition-all shrink-0 flex items-center gap-1 border ${
+                onlyHiddenGems
+                  ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                  : 'bg-zinc-900/60 text-zinc-400 hover:text-zinc-200 border-white/5'
+              }`}
+            >
+              <Sparkles className="w-3 h-3 text-amber-400 shrink-0" />
+              <span>Unseen</span>
             </button>
           </div>
         </header>
 
-        {/* ========================================================================= */}
-        {/* MAIN 2-PANEL / 3-PANEL LUXURY WORKSPACE                                   */}
-        {/* Layout: Map ~70%, Right Panel ~30%, with Floating Collapsible Sidebar     */}
-        {/* ========================================================================= */}
-        <div className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden relative z-10">
-          {/* 1. COLLAPSIBLE LEFT DRAWER / SIDEBAR (Floating Glass Design) */}
-          <AnimatePresence>
-            {(isFilterPanelOpen || mobileTab === 'filter') && (
-              <motion.aside
-                initial={{ x: -320, opacity: 0 }}
-                animate={{ x: 0, opacity: 1 }}
-                exit={{ x: -320, opacity: 0 }}
-                transition={{ duration: 0.2, ease: 'easeOut' }}
-                className="absolute md:relative z-20 w-full md:w-[300px] lg:w-[320px] h-full bg-[#111111]/95 md:bg-[#111111]/85 border-r border-white/[0.08] backdrop-blur-2xl flex flex-col overflow-hidden shrink-0 shadow-2xl"
+        {/* Mobile Search Bar for Small Screens */}
+        <div className="md:hidden px-3 py-1.5 bg-[#12131A] border-b border-white/[0.06] flex items-center gap-2">
+          <div className="relative flex-1">
+            <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-400" />
+            <input
+              type="text"
+              placeholder="ค้นหา เช่น ปางสีดา, ยายต๊าม, ละลุ..."
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              className="w-full pl-8 pr-7 py-1 rounded-lg bg-zinc-900 border border-white/10 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none"
+            />
+            {searchQuery && (
+              <button
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400"
               >
-                {/* Search Bar */}
-                <div className="p-3.5 border-b border-white/[0.06]">
-                  <div className="relative">
-                    <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      id="map-search-input"
-                      type="text"
-                      value={searchQuery}
-                      onChange={e => setSearchQuery(e.target.value)}
-                      placeholder="ค้นหาสถานที่, อาหาร, วัด..."
-                      className="w-full pl-9 pr-8 py-2 text-xs rounded-xl bg-zinc-900/90 border border-white/[0.06] focus:border-emerald-500/50 text-zinc-100 placeholder-zinc-500 outline-none transition-all"
-                    />
-                    {searchQuery && (
-                      <button
-                        onClick={() => setSearchQuery('')}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {/* Filter Sections Scroll Container */}
-                <div className="flex-1 overflow-y-auto p-3.5 space-y-3.5 scrollbar-thin">
-                  {/* District Selector Accordion */}
-                  <div className="rounded-2xl bg-zinc-900/60 border border-white/[0.06] overflow-hidden">
-                    <button
-                      onClick={() => setAccordionDistrictOpen(!accordionDistrictOpen)}
-                      className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-medium text-zinc-200 hover:text-white transition-colors cursor-pointer"
-                    >
-                      <span className="flex items-center gap-2">
-                        <MapIcon className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>เลือกอำเภอ (9 อำเภอ)</span>
-                      </span>
-                      <div className="flex items-center gap-1.5 text-zinc-400">
-                        <span className="text-[11px] font-normal">
-                          {activeDistrict === 'all' ? 'ทั้งหมด' : activeDistrict}
-                        </span>
-                        {accordionDistrictOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                      </div>
-                    </button>
-
-                    {accordionDistrictOpen && (
-                      <div className="p-2.5 pt-0 grid grid-cols-2 gap-1.5 border-t border-white/[0.04] mt-1">
-                        <button
-                          onClick={() => setActiveDistrict('all')}
-                          className={`px-2.5 py-1.5 rounded-xl text-xs font-medium transition-all text-left flex items-center justify-between cursor-pointer col-span-2 ${
-                            activeDistrict === 'all'
-                              ? 'bg-zinc-800 text-white border border-white/10'
-                              : 'bg-zinc-900/60 text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60 border border-transparent'
-                          }`}
-                        >
-                          <span>🗺 ทั้งหมด 9 อำเภอ</span>
-                          <span className="text-[10px] text-zinc-500">{SAKAEO_KNOWLEDGE_BASE.length}</span>
-                        </button>
-
-                        {SAKAEO_DISTRICTS.map(dist => {
-                          const count = SAKAEO_KNOWLEDGE_BASE.filter(p => p.district === dist.name).length;
-                          const isCurrent = activeDistrict === dist.name;
-                          return (
-                            <button
-                              key={dist.name}
-                              onClick={() => setActiveDistrict(dist.name)}
-                              className={`px-2.5 py-1.5 rounded-xl text-xs font-medium transition-all text-left flex items-center justify-between cursor-pointer ${
-                                isCurrent
-                                  ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                                  : 'bg-zinc-900/60 text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/60 border border-transparent'
-                              }`}
-                            >
-                              <span className="truncate">{dist.name}</span>
-                              <span className="text-[10px] text-zinc-500">{count}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Category Filter Accordion */}
-                  <div className="rounded-2xl bg-zinc-900/60 border border-white/[0.06] overflow-hidden">
-                    <button
-                      onClick={() => setAccordionCategoryOpen(!accordionCategoryOpen)}
-                      className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-medium text-zinc-200 hover:text-white transition-colors cursor-pointer"
-                    >
-                      <span className="flex items-center gap-2">
-                        <Layers className="w-3.5 h-3.5 text-cyan-400" />
-                        <span>หมวดหมู่สถานที่</span>
-                      </span>
-                      <div className="flex items-center gap-1.5 text-zinc-400">
-                        {accordionCategoryOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                      </div>
-                    </button>
-
-                    {accordionCategoryOpen && (
-                      <div className="p-2.5 pt-0 space-y-1.5 border-t border-white/[0.04] mt-1">
-                        {/* Hidden Gems Toggle */}
-                        <button
-                          onClick={() => setOnlyHiddenGems(!onlyHiddenGems)}
-                          className={`w-full px-2.5 py-1.5 rounded-xl text-xs font-medium transition-all flex items-center justify-between cursor-pointer border ${
-                            onlyHiddenGems
-                              ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
-                              : 'bg-zinc-900/60 text-zinc-400 hover:text-zinc-200 border-transparent'
-                          }`}
-                        >
-                          <span className="flex items-center gap-2">
-                            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                            <span>Unseen / Hidden Gems</span>
-                          </span>
-                          <span className="text-[10px] text-zinc-500">{onlyHiddenGems ? 'เปิด' : 'ปิด'}</span>
-                        </button>
-
-                        {[
-                          { id: 'all', label: 'ทุกประเภทสถานที่', icon: Layers },
-                          { id: 'attraction', label: 'สถานที่ท่องเที่ยว & ธรรมชาติ', icon: TreePine },
-                          { id: 'food', label: 'ร้านอาหาร & ของกิน', icon: UtensilsCrossed },
-                          { id: 'cafe', label: 'คาเฟ่ & ถ่ายรูป', icon: Coffee },
-                          { id: 'hotel', label: 'โรงแรม & ที่พัก', icon: Hotel },
-                          { id: 'history_temple', label: 'วัด & ประวัติศาสตร์', icon: Landmark },
-                          { id: 'otop_market', label: 'ตลาด & ของฝาก', icon: ShoppingBag }
-                        ].map(cat => {
-                          const Icon = cat.icon;
-                          const isSelected = selectedCategory === cat.id;
-                          const count = cat.id === 'all'
-                            ? SAKAEO_KNOWLEDGE_BASE.length
-                            : SAKAEO_KNOWLEDGE_BASE.filter(p => p.category === cat.id).length;
-
-                          return (
-                            <button
-                              key={cat.id}
-                              onClick={() => setSelectedCategory(cat.id)}
-                              className={`w-full px-2.5 py-1.5 rounded-xl text-xs font-medium transition-all flex items-center justify-between cursor-pointer ${
-                                isSelected
-                                  ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30'
-                                  : 'bg-zinc-900/60 text-zinc-400 hover:text-zinc-200 border border-transparent'
-                              }`}
-                            >
-                              <span className="flex items-center gap-2 truncate">
-                                <Icon className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
-                                <span className="truncate">{cat.label}</span>
-                              </span>
-                              <span className="text-[10px] text-zinc-500">{count}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Route & Distance Calculator Accordion */}
-                  <div className="rounded-2xl bg-zinc-900/60 border border-white/[0.06] overflow-hidden">
-                    <button
-                      onClick={() => setAccordionRouteOpen(!accordionRouteOpen)}
-                      className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-medium text-zinc-200 hover:text-white transition-colors cursor-pointer"
-                    >
-                      <span className="flex items-center gap-2">
-                        <Route className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>คำนวณระยะทาง & เส้นทาง</span>
-                      </span>
-                      <div className="flex items-center gap-1.5 text-zinc-400">
-                        <span className="text-[11px] font-normal text-emerald-400">
-                          ~{currentRouteCalc.km} กม.
-                        </span>
-                        {accordionRouteOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                      </div>
-                    </button>
-
-                    {accordionRouteOpen && (
-                      <div className="p-3 pt-0 space-y-2.5 border-t border-white/[0.04] mt-1 text-xs">
-                        <div>
-                          <label className="text-[11px] text-zinc-400 block mb-1">จุดเริ่มต้น (Origin):</label>
-                          <select
-                            value={routeFrom}
-                            onChange={e => setRouteFrom(e.target.value)}
-                            className="w-full text-xs py-1.5 px-2.5 rounded-xl bg-zinc-950 border border-white/10 text-zinc-200 focus:border-emerald-500/60 outline-none"
-                          >
-                            <option value="att-pangsida">อุทยานฯ ปางสีดา (อ.เมืองสระแก้ว)</option>
-                            <option value="att-khao-chakan">เขาฉกรรจ์ (อ.เขาฉกรรจ์)</option>
-                            <option value="att-sdok-kok-thom">ปราสาทสด๊กก็อกธม (อ.โคกสูง)</option>
-                            <option value="market-rong-kluea">ตลาดโรงเกลือ (อ.อรัญประเทศ)</option>
-                            <option value="att-lalu">ละลุ แกรนด์แคนยอน (อ.ตาพระยา)</option>
-                            <option value="att-tham-nam-khao-shiva">ถ้ำน้ำเขาศิวะ (อ.คลองหาด)</option>
-                          </select>
-                        </div>
-
-                        <div>
-                          <label className="text-[11px] text-zinc-400 block mb-1">จุดหมายปลายทาง (Destination):</label>
-                          <select
-                            value={routeTo}
-                            onChange={e => setRouteTo(e.target.value)}
-                            className="w-full text-xs py-1.5 px-2.5 rounded-xl bg-zinc-950 border border-white/10 text-zinc-200 focus:border-emerald-500/60 outline-none"
-                          >
-                            <option value="att-khao-chakan">เขาฉกรรจ์ (อ.เขาฉกรรจ์)</option>
-                            <option value="att-pangsida">อุทยานฯ ปางสีดา (อ.เมืองสระแก้ว)</option>
-                            <option value="att-sdok-kok-thom">ปราสาทสด๊กก็อกธม (อ.โคกสูง)</option>
-                            <option value="market-rong-kluea">ตลาดโรงเกลือ (อ.อรัญประเทศ)</option>
-                            <option value="att-lalu">ละลุ แกรนด์แคนยอน (อ.ตาพระยา)</option>
-                            <option value="att-tham-nam-khao-shiva">ถ้ำน้ำเขาศิวะ (อ.คลองหาด)</option>
-                          </select>
-                        </div>
-
-                        {/* Calculated Travel Time Card */}
-                        <div className="p-3 rounded-xl bg-zinc-950/80 border border-white/[0.06] flex items-center justify-between">
-                          <div>
-                            <span className="text-[10px] text-zinc-400 block">ประมาณการขับรถ:</span>
-                            <span className="text-xs font-semibold text-zinc-100">
-                              ~{currentRouteCalc.km} กม. ({currentRouteCalc.min} นาที)
-                            </span>
-                          </div>
-                          <a
-                            href={getDirectRouteGmaps(fromPlaceObj, toPlaceObj)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-medium transition-colors flex items-center gap-1 cursor-pointer border border-white/10"
-                          >
-                            <span>นำทาง</span>
-                            <ExternalLink className="w-3 h-3 text-zinc-400" />
-                          </a>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Matching Places Quick List */}
-                  <div className="space-y-1.5 pt-1">
-                    <div className="flex items-center justify-between px-1 text-[11px] text-zinc-400">
-                      <span>สถานที่ตรงเงื่อนไข ({filteredPlaces.length})</span>
-                    </div>
-
-                    <div className="space-y-1 max-h-[220px] overflow-y-auto pr-1 scrollbar-thin">
-                      {filteredPlaces.map(p => {
-                        const isSelected = activePlace?.id === p.id;
-                        const catConfig = getCategoryConfig(p.category);
-                        const Icon = catConfig.icon;
-                        return (
-                          <button
-                            key={p.id}
-                            onClick={() => {
-                              setActivePlace(p);
-                              if (window.innerWidth < 768) setMobileTab('details');
-                            }}
-                            onMouseEnter={() => setHoveredPlace(p)}
-                            onMouseLeave={() => setHoveredPlace(null)}
-                            className={`w-full p-2 rounded-xl text-left transition-all flex items-center gap-2.5 cursor-pointer ${
-                              isSelected
-                                ? 'bg-zinc-800/90 border border-white/10 text-white shadow-sm'
-                                : 'bg-zinc-900/40 hover:bg-zinc-800/40 border border-transparent text-zinc-300'
-                            }`}
-                          >
-                            <div
-                              className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 border border-white/5"
-                              style={{ backgroundColor: `${catConfig.accent}15`, color: catConfig.accent }}
-                            >
-                              <Icon className="w-3.5 h-3.5" />
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <p className="text-xs font-medium truncate">{p.name}</p>
-                              <p className="text-[10px] text-zinc-500 truncate">อ.{p.district}</p>
-                            </div>
-                            <ChevronRight className={`w-3.5 h-3.5 shrink-0 ${isSelected ? 'text-zinc-300' : 'text-zinc-600'}`} />
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-              </motion.aside>
+                <X className="w-3 h-3" />
+              </button>
             )}
-          </AnimatePresence>
+          </div>
+          <span className="text-[11px] text-zinc-400 shrink-0">พบ {filteredPlaces.length} แห่ง</span>
+        </div>
 
-          {/* ========================================================================= */}
-          {/* 2. MAP CANVAS AREA (~70% OF WORKSPACE)                                   */}
-          {/* ========================================================================= */}
-          <main
-            className={`flex-1 relative flex flex-col bg-[#0D0D10] overflow-hidden select-none ${
-              mobileTab === 'map' ? 'flex' : 'hidden md:flex'
-            }`}
-          >
-            {/* Elegant Minimal Dark Background */}
-            <div className="absolute inset-0 z-0 bg-[#0A0A0E] overflow-hidden">
-              {/* Subtle Linear / Apple Dot Matrix Grid */}
-              <div className="absolute inset-0 opacity-[0.04] bg-[radial-gradient(#ffffff_1px,transparent_1px)] [background-size:24px_24px]" />
-              <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_50%,rgba(16,185,129,0.02),transparent_70%)]" />
+        {/* ========================================================================= */}
+        {/* 2. MAIN BODY (MAP CANVAS + SIDEBAR / MOBILE DRAWER)                       */}
+        {/* ========================================================================= */}
+        <div className="flex-1 relative flex overflow-hidden">
+          {/* MAP CANVAS AREA */}
+          <main className="flex-1 relative flex flex-col bg-[#0A0B10] overflow-hidden select-none">
+            {/* Background Grid Accent */}
+            <div className="absolute inset-0 z-0 bg-[#08090D] overflow-hidden pointer-events-none">
+              <div className="absolute inset-0 opacity-[0.05] bg-[radial-gradient(#ffffff_1px,transparent_1px)] [background-size:20px_20px]" />
+              <div className="absolute top-1/4 right-1/4 w-[400px] h-[400px] bg-emerald-500/[0.02] rounded-full blur-3xl" />
+              <div className="absolute bottom-1/4 left-1/4 w-[400px] h-[400px] bg-cyan-500/[0.02] rounded-full blur-3xl" />
             </div>
 
+            {/* Route Planning Floating Panel (When Route Mode is ON) */}
+            {isRouteMode && (
+              <div className="absolute top-3 left-3 right-3 sm:right-auto sm:w-96 z-20 p-3 rounded-2xl bg-zinc-950/90 border border-cyan-500/30 backdrop-blur-xl shadow-2xl animate-in slide-in-from-top-2 duration-200">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-bold text-cyan-300 flex items-center gap-1.5">
+                    <Route className="w-4 h-4 text-cyan-400" />
+                    คำนวณเส้นทาง & ระยะทางขับรถ
+                  </span>
+                  <button
+                    onClick={() => setIsRouteMode(false)}
+                    className="p-1 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="space-y-2 text-xs">
+                  <div>
+                    <label className="text-[10px] text-zinc-400 block mb-0.5">จุดเริ่มต้น (Origin):</label>
+                    <select
+                      value={routeFrom}
+                      onChange={e => setRouteFrom(e.target.value)}
+                      className="w-full py-1 px-2 rounded-lg bg-zinc-900 border border-white/10 text-zinc-200 text-xs focus:outline-none focus:border-cyan-500"
+                    >
+                      {SAKAEO_KNOWLEDGE_BASE.map(p => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} (อ.{p.district})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="text-[10px] text-zinc-400 block mb-0.5">จุดหมายปลายทาง (Destination):</label>
+                    <select
+                      value={routeTo}
+                      onChange={e => setRouteTo(e.target.value)}
+                      className="w-full py-1 px-2 rounded-lg bg-zinc-900 border border-white/10 text-zinc-200 text-xs focus:outline-none focus:border-cyan-500"
+                    >
+                      {SAKAEO_KNOWLEDGE_BASE.map(p => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} (อ.{p.district})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Calculated summary card */}
+                  <div className="p-2.5 rounded-xl bg-zinc-900/90 border border-white/10 flex items-center justify-between mt-1">
+                    <div>
+                      <span className="text-[10px] text-zinc-400 block">ระยะทาง & เวลาขับขี่</span>
+                      <span className="text-xs font-bold text-emerald-300">
+                        ~{currentRouteCalc.km} กม. • ประมาณ {currentRouteCalc.min} นาที
+                      </span>
+                    </div>
+                    <a
+                      href={getDirectRouteGmaps(fromPlaceObj, toPlaceObj)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2.5 py-1 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-[11px] flex items-center gap-1 transition-colors"
+                    >
+                      <span>เปิด GPS</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Interactive SVG Projection of Sa Kaeo Province */}
-            <div className="relative z-10 w-full h-full flex items-center justify-center p-3 sm:p-6 overflow-hidden">
+            <div className="relative z-10 w-full h-full flex items-center justify-center p-2 sm:p-4 overflow-hidden">
               <svg
-                id="sakaeo-interactive-geo-canvas"
-                viewBox="0 0 1000 650"
-                className="w-full h-full max-h-[750px] transition-transform duration-300"
+                id="sakaeo-geo-svg-canvas"
+                viewBox="0 0 1000 680"
+                className="w-full h-full max-h-[85vh] transition-transform duration-300"
                 style={{
                   transform: `scale(${zoomLevel}) translate(${panOffset.x}px, ${panOffset.y}px)`
                 }}
               >
                 <defs>
-                  {/* Subtle clean linear shadow */}
-                  <filter id="soft-pin-shadow" x="-30%" y="-30%" width="160%" height="160%">
-                    <feDropShadow dx="0" dy="4" stdDeviation="6" floodColor="#000000" floodOpacity="0.6" />
+                  {/* Subtle clean shadows & glows */}
+                  <filter id="map-pin-shadow" x="-30%" y="-30%" width="160%" height="160%">
+                    <feDropShadow dx="0" dy="3" stdDeviation="4" floodColor="#000000" floodOpacity="0.7" />
                   </filter>
-                  <filter id="soft-selection-glow" x="-40%" y="-40%" width="180%" height="180%">
-                    <feDropShadow dx="0" dy="0" stdDeviation="8" floodColor="#10b981" floodOpacity="0.4" />
+                  <filter id="active-pin-glow" x="-50%" y="-50%" width="200%" height="200%">
+                    <feDropShadow dx="0" dy="0" stdDeviation="6" floodColor="#10b981" floodOpacity="0.6" />
                   </filter>
 
-                  {/* Clean Highway Road Gradients */}
-                  <linearGradient id="hwy-clean-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stopColor="#3F3F46" stopOpacity="0.7" />
-                    <stop offset="100%" stopColor="#52525B" stopOpacity="0.7" />
+                  {/* Gradient for major highways */}
+                  <linearGradient id="hwy-primary-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.8" />
+                    <stop offset="100%" stopColor="#818CF8" stopOpacity="0.8" />
                   </linearGradient>
                 </defs>
 
-                {/* 1. District Territorial Polygons / Zones */}
-                <g id="district-zones-layer" className="opacity-90">
-                  {SAKAEO_DISTRICTS.map(dist => {
-                    const center = projectGeoToSvg(dist.center.lat, dist.center.lng);
-                    const isSelectedDistrict = activeDistrict === dist.name;
-                    return (
-                      <g
-                        key={dist.name}
-                        onClick={() => setActiveDistrict(dist.name)}
-                        className="cursor-pointer group"
-                      >
-                        {/* District Base Soft Region */}
-                        <circle
-                          cx={center.x}
-                          cy={center.y}
-                          r={isSelectedDistrict ? 62 : 48}
-                          fill={isSelectedDistrict ? '#18181B' : '#121215'}
-                          stroke={isSelectedDistrict ? '#10B981' : '#27272A'}
-                          strokeWidth={isSelectedDistrict ? '1.5' : '1'}
-                          strokeDasharray={isSelectedDistrict ? 'none' : '3 3'}
-                          className="transition-all duration-300 group-hover:fill-[#1E1E22] group-hover:stroke-[#52525B]"
-                        />
-                        {/* District Centroid Label */}
-                        <text
-                          x={center.x}
-                          y={center.y + 34}
-                          textAnchor="middle"
-                          className="text-[11px] font-medium fill-zinc-400 group-hover:fill-zinc-200 select-none pointer-events-none transition-colors"
+                {/* ========================================================= */}
+                {/* LAYER 1: DISTRICT BOUNDARY POLYGONS (9 อำเภอ)             */}
+                {/* ========================================================= */}
+                {showDistricts && (
+                  <g id="sakaeo-district-boundaries" className="transition-opacity duration-300">
+                    {DISTRICT_POLYGONS.map(dist => {
+                      const isSelected = activeDistrict === dist.name;
+                      const isHovered = hoveredDistrict === dist.name;
+                      return (
+                        <g
+                          key={dist.name}
+                          onClick={() => {
+                            setActiveDistrict(activeDistrict === dist.name ? 'all' : dist.name);
+                          }}
+                          onMouseEnter={() => setHoveredDistrict(dist.name)}
+                          onMouseLeave={() => setHoveredDistrict(null)}
+                          className="cursor-pointer group"
                         >
-                          อ.{dist.name}
-                        </text>
-                      </g>
-                    );
-                  })}
-                </g>
+                          {/* Polygon shape */}
+                          <path
+                            d={dist.path}
+                            fill={isSelected ? `${dist.color}25` : isHovered ? `${dist.color}15` : dist.fillColor}
+                            stroke={isSelected ? dist.color : isHovered ? dist.color : '#2A2D3A'}
+                            strokeWidth={isSelected ? '2.5' : isHovered ? '2' : '1.2'}
+                            strokeDasharray={isSelected ? 'none' : '4 3'}
+                            className="transition-all duration-200"
+                          />
 
-                {/* 2. Major Transport Arteries (Highway 33, 359, 317, 348) */}
-                <g id="highway-arteries-layer" className="pointer-events-none">
-                  {(() => {
-                    const pMueang = projectGeoToSvg(13.814, 102.072);
-                    const pWatthana = projectGeoToSvg(13.750, 102.312);
-                    const pAran = projectGeoToSvg(13.693, 102.504);
-                    const pKhokSung = projectGeoToSvg(13.842, 102.613);
-                    const pTaPhraya = projectGeoToSvg(14.008, 102.738);
-                    const pKhaoChakan = projectGeoToSvg(13.658, 102.083);
-                    const pWangNamYen = projectGeoToSvg(13.502, 102.181);
-                    const pKhlongHat = projectGeoToSvg(13.447, 102.308);
-                    const pWangSombun = projectGeoToSvg(13.385, 102.162);
+                          {/* District Name Label & Badge */}
+                          {showLabels && (
+                            <g transform={`translate(${dist.labelX}, ${dist.labelY})`}>
+                              <rect
+                                x="-52"
+                                y="-12"
+                                width="104"
+                                height="24"
+                                rx="12"
+                                fill="#11131A"
+                                stroke={isSelected ? dist.color : '#333745'}
+                                strokeWidth={isSelected ? '1.5' : '1'}
+                                className="shadow-md transition-all group-hover:fill-[#1A1D26]"
+                              />
+                              <circle
+                                cx="-40"
+                                cy="0"
+                                r="3.5"
+                                fill={dist.color}
+                              />
+                              <text
+                                x="-30"
+                                y="3.5"
+                                className="text-[10px] font-bold fill-zinc-200 select-none pointer-events-none tracking-tight"
+                              >
+                                อ.{dist.name}
+                              </text>
+                            </g>
+                          )}
+                        </g>
+                      );
+                    })}
+                  </g>
+                )}
 
-                    return (
-                      <>
-                        {/* Hwy 33 Primary Road */}
-                        <path
-                          d={`M ${pMueang.x} ${pMueang.y} L ${pWatthana.x} ${pWatthana.y} L ${pAran.x} ${pAran.y} L ${pKhokSung.x} ${pKhokSung.y} L ${pTaPhraya.x} ${pTaPhraya.y}`}
-                          fill="none"
-                          stroke="url(#hwy-clean-gradient)"
-                          strokeWidth="2"
-                          strokeDasharray="4 4"
-                          className="opacity-60"
-                        />
-                        {/* Hwy 317 Southern Spine */}
-                        <path
-                          d={`M ${pMueang.x} ${pMueang.y} L ${pKhaoChakan.x} ${pKhaoChakan.y} L ${pWangNamYen.x} ${pWangNamYen.y} L ${pWangSombun.x} ${pWangSombun.y}`}
-                          fill="none"
-                          stroke="#3F3F46"
-                          strokeWidth="1.5"
-                          strokeDasharray="3 3"
-                          className="opacity-50"
-                        />
-                        {/* South East Connection */}
-                        <path
-                          d={`M ${pWangNamYen.x} ${pWangNamYen.y} L ${pKhlongHat.x} ${pKhlongHat.y} L ${pAran.x} ${pAran.y}`}
-                          fill="none"
-                          stroke="#3F3F46"
-                          strokeWidth="1.5"
-                          strokeDasharray="3 3"
-                          className="opacity-40"
-                        />
-                      </>
-                    );
-                  })()}
-                </g>
+                {/* ========================================================= */}
+                {/* LAYER 2: HIGHWAY & TRANSPORTATION NETWORK (เส้นทางหลวง)   */}
+                {/* ========================================================= */}
+                {showHighways && (
+                  <g id="sakaeo-highways" className="pointer-events-none transition-opacity duration-300">
+                    {(() => {
+                      const pMueang = projectGeoToSvg(13.814, 102.072);
+                      const pWatthana = projectGeoToSvg(13.750, 102.312);
+                      const pAran = projectGeoToSvg(13.693, 102.504);
+                      const pKhokSung = projectGeoToSvg(13.842, 102.613);
+                      const pTaPhraya = projectGeoToSvg(14.008, 102.738);
+                      const pKhaoChakan = projectGeoToSvg(13.658, 102.083);
+                      const pWangNamYen = projectGeoToSvg(13.502, 102.181);
+                      const pKhlongHat = projectGeoToSvg(13.447, 102.308);
+                      const pWangSombun = projectGeoToSvg(13.385, 102.162);
 
-                {/* 3. Refined Animated Active Route Line (When engaged) */}
-                {showRouteLine && fromCoords && toCoords && fromPlaceObj.id !== toPlaceObj.id && (
-                  <g id="animated-route-line-layer">
+                      return (
+                        <>
+                          {/* Highway 33 (Suwannasorn - East-West main artery) */}
+                          <path
+                            d={`M 90,260 L ${pMueang.x} ${pMueang.y} L ${pWatthana.x} ${pWatthana.y} L ${pAran.x} ${pAran.y} L 870,410`}
+                            fill="none"
+                            stroke="url(#hwy-primary-gradient)"
+                            strokeWidth="2.5"
+                            strokeDasharray="6 3"
+                            className="opacity-75"
+                          />
+                          {/* Highway 317 (North-South spine to Chanthaburi) */}
+                          <path
+                            d={`M ${pMueang.x} ${pMueang.y} L ${pKhaoChakan.x} ${pKhaoChakan.y} L ${pWangNamYen.x} ${pWangNamYen.y} L ${pWangSombun.x} ${pWangSombun.y} L 320,650`}
+                            fill="none"
+                            stroke="#64748B"
+                            strokeWidth="2"
+                            strokeDasharray="5 3"
+                            className="opacity-60"
+                          />
+                          {/* Highway 348 (Aranyaprathet -> Khok Sung -> Ta Phraya -> Buriram) */}
+                          <path
+                            d={`M ${pAran.x} ${pAran.y} L ${pKhokSung.x} ${pKhokSung.y} L ${pTaPhraya.x} ${pTaPhraya.y} L 840,90`}
+                            fill="none"
+                            stroke="#64748B"
+                            strokeWidth="2"
+                            strokeDasharray="5 3"
+                            className="opacity-60"
+                          />
+                          {/* Highway 3067/3395 (Wang Nam Yen -> Khlong Hat -> Aranyaprathet) */}
+                          <path
+                            d={`M ${pWangNamYen.x} ${pWangNamYen.y} L ${pKhlongHat.x} ${pKhlongHat.y} L ${pAran.x} ${pAran.y}`}
+                            fill="none"
+                            stroke="#64748B"
+                            strokeWidth="1.5"
+                            strokeDasharray="4 3"
+                            className="opacity-50"
+                          />
+
+                          {/* Highway Label Badges */}
+                          <g transform="translate(360, 315)">
+                            <rect x="-18" y="-7" width="36" height="14" rx="4" fill="#1E293B" stroke="#475569" strokeWidth="0.8" />
+                            <text x="0" y="3" textAnchor="middle" className="text-[8px] font-bold fill-sky-300">ทล.33</text>
+                          </g>
+                          <g transform="translate(250, 480)">
+                            <rect x="-18" y="-7" width="36" height="14" rx="4" fill="#1E293B" stroke="#475569" strokeWidth="0.8" />
+                            <text x="0" y="3" textAnchor="middle" className="text-[8px] font-bold fill-slate-300">ทล.317</text>
+                          </g>
+                          <g transform="translate(770, 220)">
+                            <rect x="-18" y="-7" width="36" height="14" rx="4" fill="#1E293B" stroke="#475569" strokeWidth="0.8" />
+                            <text x="0" y="3" textAnchor="middle" className="text-[8px] font-bold fill-slate-300">ทล.348</text>
+                          </g>
+                        </>
+                      );
+                    })()}
+                  </g>
+                )}
+
+                {/* ========================================================= */}
+                {/* LAYER 3: ACTIVE ROUTE LINE (When route mode or 2 points)  */}
+                {/* ========================================================= */}
+                {isRouteMode && fromCoords && toCoords && fromPlaceObj.id !== toPlaceObj.id && (
+                  <g id="active-calculated-route">
                     <line
                       x1={fromCoords.x}
                       y1={fromCoords.y}
                       x2={toCoords.x}
                       y2={toCoords.y}
                       stroke="#22D3EE"
-                      strokeWidth="2"
-                      strokeDasharray="6 4"
-                      className="opacity-90"
+                      strokeWidth="3"
+                      strokeDasharray="8 5"
+                      className="opacity-90 animate-pulse"
                     />
 
-                    {/* Midpoint Distance & Time Glass Tag */}
+                    {/* Route Midpoint Indicator */}
                     {(() => {
                       const midX = (fromCoords.x + toCoords.x) / 2;
                       const midY = (fromCoords.y + toCoords.y) / 2 - 12;
                       return (
                         <g transform={`translate(${midX}, ${midY})`}>
                           <rect
-                            x="-52"
+                            x="-55"
                             y="-11"
-                            width="104"
+                            width="110"
                             height="22"
                             rx="11"
-                            fill="#18181B"
-                            stroke="#3F3F46"
-                            strokeWidth="1"
-                            className="shadow-md"
+                            fill="#090A0F"
+                            stroke="#22D3EE"
+                            strokeWidth="1.5"
+                            className="shadow-xl"
                           />
                           <text
                             x="0"
                             y="4"
                             textAnchor="middle"
-                            className="text-[10px] font-medium fill-zinc-200"
+                            className="text-[10px] font-bold fill-cyan-200"
                           >
                             ~{currentRouteCalc.km} km ({currentRouteCalc.min}m)
                           </text>
@@ -864,8 +948,10 @@ export const SakaeoMapModal: React.FC<SakaeoMapModalProps> = ({
                   </g>
                 )}
 
-                {/* 4. Minimalist Place Markers (Apple Maps Pin Style) */}
-                <g id="place-markers-layer">
+                {/* ========================================================= */}
+                {/* LAYER 4: PLACE MARKERS (33 พิกัดสถานที่จริง)              */}
+                {/* ========================================================= */}
+                <g id="sakaeo-place-markers">
                   {filteredPlaces.map(place => {
                     const pos = projectGeoToSvg(place.coordinates.lat, place.coordinates.lng);
                     const isSelected = activePlace?.id === place.id;
@@ -875,17 +961,17 @@ export const SakaeoMapModal: React.FC<SakaeoMapModalProps> = ({
                     return (
                       <g
                         key={place.id}
-                        id={`map-geo-marker-${place.id}`}
+                        id={`map-marker-${place.id}`}
                         transform={`translate(${pos.x}, ${pos.y})`}
                         onClick={() => {
                           setActivePlace(place);
-                          if (window.innerWidth < 768) setMobileTab('details');
+                          setMobileDrawerState('peek');
                         }}
                         onMouseEnter={() => setHoveredPlace(place)}
                         onMouseLeave={() => setHoveredPlace(null)}
                         className="cursor-pointer group"
                       >
-                        {/* Selected gentle pulse ring */}
+                        {/* Ping ripple effect on active pin */}
                         {isSelected && (
                           <circle
                             cx="0"
@@ -894,7 +980,7 @@ export const SakaeoMapModal: React.FC<SakaeoMapModalProps> = ({
                             fill="none"
                             stroke="#10B981"
                             strokeWidth="1.5"
-                            className="animate-ping opacity-40"
+                            className="animate-ping opacity-50"
                           />
                         )}
 
@@ -902,15 +988,15 @@ export const SakaeoMapModal: React.FC<SakaeoMapModalProps> = ({
                         <circle
                           cx="0"
                           cy="0"
-                          r={isSelected ? 13 : isHovered ? 11 : 9}
-                          fill={isSelected ? '#10B981' : '#18181B'}
-                          stroke={isSelected ? '#FFFFFF' : '#3F3F46'}
+                          r={isSelected ? 14 : isHovered ? 12 : 9}
+                          fill={isSelected ? '#10B981' : '#14161F'}
+                          stroke={isSelected ? '#FFFFFF' : catConfig.accent}
                           strokeWidth={isSelected ? '2' : '1.5'}
-                          filter={isSelected ? 'url(#soft-selection-glow)' : 'url(#soft-pin-shadow)'}
+                          filter={isSelected ? 'url(#active-pin-glow)' : 'url(#map-pin-shadow)'}
                           className="transition-all duration-200"
                         />
 
-                        {/* Center Icon Indicator Dot */}
+                        {/* Inner Dot Accent */}
                         <circle
                           cx="0"
                           cy="0"
@@ -918,27 +1004,27 @@ export const SakaeoMapModal: React.FC<SakaeoMapModalProps> = ({
                           fill={isSelected ? '#FFFFFF' : catConfig.accent}
                         />
 
-                        {/* Hover / Selected Clean Pill Tooltip */}
+                        {/* Hover Tooltip / Selected Label Card */}
                         {(isSelected || isHovered) && (
                           <g transform="translate(0, -22)" className="pointer-events-none select-none">
                             <rect
-                              x="-65"
-                              y="-18"
-                              width="130"
-                              height="20"
-                              rx="10"
-                              fill="#18181B"
-                              stroke={isSelected ? '#10B981' : '#3F3F46'}
+                              x="-75"
+                              y="-20"
+                              width="150"
+                              height="22"
+                              rx="11"
+                              fill="#12131A"
+                              stroke={isSelected ? '#10B981' : '#4B5563'}
                               strokeWidth="1"
-                              className="shadow-xl"
+                              className="shadow-2xl"
                             />
                             <text
                               x="0"
-                              y="-4"
+                              y="-5"
                               textAnchor="middle"
-                              className="text-[10px] font-medium fill-white truncate max-w-[110px]"
+                              className="text-[10px] font-bold fill-white truncate max-w-[130px]"
                             >
-                              {place.name.length > 16 ? place.name.slice(0, 16) + '...' : place.name}
+                              {place.name.length > 18 ? place.name.slice(0, 18) + '...' : place.name}
                             </text>
                           </g>
                         )}
@@ -949,50 +1035,39 @@ export const SakaeoMapModal: React.FC<SakaeoMapModalProps> = ({
               </svg>
             </div>
 
-            {/* Floating Top-Left Minimal Location Badge */}
-            <div className="absolute top-4 left-4 z-20 pointer-events-none">
-              <div className="px-3.5 py-2 rounded-2xl bg-[#18181B]/80 border border-white/[0.08] backdrop-blur-xl shadow-lg flex items-center gap-2.5">
-                <div className="w-2 h-2 rounded-full bg-emerald-400" />
-                <div>
-                  <p className="text-[11px] font-medium text-zinc-200">
-                    {activePlace ? activePlace.name : 'จังหวัดสระแก้ว'}
-                  </p>
-                  {activePlace && (
-                    <p className="text-[10px] text-zinc-500 font-normal">
-                      อ.{activePlace.district} • GPS {activePlace.coordinates.lat.toFixed(3)}°N, {activePlace.coordinates.lng.toFixed(3)}°E
-                    </p>
-                  )}
-                </div>
+            {/* Floating Top-Left Minimal District / Selection Indicator */}
+            <div className="absolute top-3 left-3 z-20 pointer-events-none hidden sm:block">
+              <div className="px-3 py-1.5 rounded-xl bg-zinc-950/85 border border-white/10 backdrop-blur-md shadow-lg flex items-center gap-2 text-xs">
+                <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                <span className="text-zinc-300 font-medium">
+                  {activeDistrict === 'all' ? 'สระแก้วทั้ง 9 อำเภอ' : `อำเภอ${activeDistrict}`}
+                </span>
+                <span className="text-[10px] text-zinc-500">• {filteredPlaces.length} สถานที่</span>
               </div>
             </div>
 
-            {/* Floating Bottom-Right Zoom & Pan Controls */}
+            {/* Floating Bottom-Right Zoom & View Controls */}
             <div className="absolute bottom-4 right-4 z-20 flex flex-col gap-1.5">
               <button
-                id="map-zoom-in-btn"
                 onClick={() => setZoomLevel(prev => Math.min(prev + 0.25, 2.5))}
-                className="w-9 h-9 rounded-2xl bg-[#18181B]/80 hover:bg-zinc-800 border border-white/[0.08] text-zinc-300 hover:text-white flex items-center justify-center backdrop-blur-xl shadow-lg transition-all cursor-pointer"
-                title="ซูมเข้า"
+                className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 border border-white/10 text-zinc-200 flex items-center justify-center backdrop-blur-md shadow-lg transition-all"
+                title="ซูมเข้า (+)"
               >
                 <ZoomIn className="w-4 h-4" />
               </button>
-
               <button
-                id="map-zoom-out-btn"
                 onClick={() => setZoomLevel(prev => Math.max(prev - 0.25, 0.75))}
-                className="w-9 h-9 rounded-2xl bg-[#18181B]/80 hover:bg-zinc-800 border border-white/[0.08] text-zinc-300 hover:text-white flex items-center justify-center backdrop-blur-xl shadow-lg transition-all cursor-pointer"
-                title="ซูมออก"
+                className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 border border-white/10 text-zinc-200 flex items-center justify-center backdrop-blur-md shadow-lg transition-all"
+                title="ซูมออก (-)"
               >
                 <ZoomOut className="w-4 h-4" />
               </button>
-
               <button
-                id="map-reset-view-btn"
                 onClick={() => {
                   setZoomLevel(1);
                   setPanOffset({ x: 0, y: 0 });
                 }}
-                className="w-9 h-9 rounded-2xl bg-[#18181B]/80 hover:bg-zinc-800 border border-white/[0.08] text-zinc-300 hover:text-white flex items-center justify-center backdrop-blur-xl shadow-lg transition-all cursor-pointer"
+                className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 border border-white/10 text-zinc-200 flex items-center justify-center backdrop-blur-md shadow-lg transition-all"
                 title="รีเซ็ตมุมมอง"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -1001,203 +1076,301 @@ export const SakaeoMapModal: React.FC<SakaeoMapModalProps> = ({
           </main>
 
           {/* ========================================================================= */}
-          {/* 3. RIGHT INFORMATION PANEL (~30% OF WORKSPACE)                           */}
+          {/* 3. RIGHT DETAILS SIDEBAR (DESKTOP)                                       */}
           {/* ========================================================================= */}
-          <aside
-            className={`w-full md:w-[350px] lg:w-[420px] shrink-0 bg-[#111111]/90 border-t md:border-t-0 md:border-l border-white/[0.08] backdrop-blur-2xl flex flex-col overflow-y-auto ${
-              mobileTab === 'details' ? 'flex flex-1' : 'hidden md:flex'
-            }`}
-          >
-            {activePlace ? (
-              <div id={`map-active-place-panel-${activePlace.id}`} className="flex flex-col h-full">
-                {/* 1. Large Cover Image with Minimal Badges */}
-                <div className="relative h-52 sm:h-56 w-full overflow-hidden bg-zinc-900 shrink-0">
-                  <img
-                    src={activePlaceGallery[activeImageIndex] || activePlaceGallery[0]}
-                    alt={activePlace.name}
-                    className="w-full h-full object-cover transition-transform duration-500 hover:scale-105"
-                    referrerPolicy="no-referrer"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#111111] via-[#111111]/30 to-transparent" />
+          {isSidebarOpen && activePlace && (
+            <aside
+              id="sakaeo-place-details-sidebar"
+              className="hidden md:flex w-[360px] lg:w-[410px] shrink-0 bg-[#12131A] border-l border-white/[0.08] flex-col overflow-y-auto z-20 transition-all duration-300"
+            >
+              {/* Cover Image & Gallery Lightbox */}
+              <div className="relative h-48 sm:h-52 w-full bg-zinc-900 shrink-0 overflow-hidden">
+                <img
+                  src={activePlaceGallery[activeImageIndex] || activePlaceGallery[0]}
+                  alt={activePlace.name}
+                  className="w-full h-full object-cover transition-transform duration-500 hover:scale-105"
+                  referrerPolicy="no-referrer"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#12131A] via-transparent to-black/40" />
 
-                  {/* Top Floating Glass Badges */}
-                  <div className="absolute top-3.5 left-3.5 right-3.5 flex items-center justify-between pointer-events-none">
-                    <span className="px-2.5 py-1 rounded-full bg-black/60 border border-white/10 text-white text-[11px] font-medium backdrop-blur-md">
-                      อ.{activePlace.district}
-                    </span>
-
-                    <span className="px-2.5 py-1 rounded-full bg-black/60 border border-white/10 text-emerald-400 text-[11px] font-medium backdrop-blur-md flex items-center gap-1">
-                      <CheckCircle2 className="w-3 h-3" />
-                      ข้อมูลจริง
-                    </span>
-                  </div>
-
-                  {/* Image Navigation Dots */}
-                  {activePlaceGallery.length > 1 && (
-                    <div className="absolute bottom-3 right-3 flex items-center gap-1.5 bg-black/60 px-2 py-1 rounded-full border border-white/10 backdrop-blur-md">
-                      {activePlaceGallery.map((_, gIdx) => (
-                        <button
-                          key={gIdx}
-                          onClick={() => setActiveImageIndex(gIdx)}
-                          className={`w-1.5 h-1.5 rounded-full transition-all cursor-pointer ${
-                            activeImageIndex === gIdx ? 'bg-white w-3' : 'bg-zinc-500'
-                          }`}
-                        />
-                      ))}
-                    </div>
-                  )}
+                {/* Top Badges */}
+                <div className="absolute top-3 left-3 right-3 flex items-center justify-between pointer-events-none">
+                  <span className="px-2.5 py-0.5 rounded-full bg-black/70 border border-white/10 text-white text-[11px] font-semibold backdrop-blur-md">
+                    อ.{activePlace.district}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-[10.5px] font-medium backdrop-blur-md flex items-center gap-1">
+                    <CheckCircle2 className="w-3 h-3" />
+                    พิกัด GPS จริง
+                  </span>
                 </div>
 
-                {/* 2. Content & Information Section */}
-                <div className="p-5 sm:p-6 flex-1 flex flex-col space-y-5">
-                  {/* Title & Short Description */}
-                  <div>
-                    <h3 className="text-lg sm:text-xl font-semibold text-white tracking-tight leading-snug">
-                      {activePlace.name}
-                    </h3>
-                    <p className="text-xs text-zinc-400 font-normal mt-0.5">{activePlace.nameEn}</p>
-                    <p className="text-xs text-zinc-300 leading-relaxed mt-3">
-                      {activePlace.summary || activePlace.fullDescription}
-                    </p>
+                {/* Gallery Mini Dots */}
+                {activePlaceGallery.length > 1 && (
+                  <div className="absolute bottom-2.5 right-3 flex items-center gap-1.5 bg-black/60 px-2 py-0.5 rounded-full border border-white/10 backdrop-blur-md">
+                    {activePlaceGallery.map((_, idx) => (
+                      <button
+                        key={idx}
+                        onClick={() => setActiveImageIndex(idx)}
+                        className={`w-1.5 h-1.5 rounded-full transition-all ${
+                          activeImageIndex === idx ? 'bg-emerald-400 w-3' : 'bg-zinc-500'
+                        }`}
+                      />
+                    ))}
                   </div>
+                )}
+              </div>
 
-                  {/* Key Metadata Cards */}
-                  <div className="grid grid-cols-2 gap-2 text-xs">
-                    {activePlace.openingHours && (
-                      <div className="p-3 rounded-2xl bg-zinc-900/70 border border-white/[0.06] flex items-start gap-2.5">
-                        <Clock className="w-4 h-4 text-zinc-400 shrink-0 mt-0.5" />
-                        <div>
-                          <span className="text-[10px] text-zinc-500 block">เวลาทำการ</span>
-                          <span className="font-medium text-zinc-200 leading-tight block truncate">
-                            {activePlace.openingHours}
-                          </span>
-                        </div>
-                      </div>
+              {/* Place Information Content */}
+              <div className="p-4 sm:p-5 flex-1 flex flex-col space-y-4">
+                {/* Title & Category Badge */}
+                <div>
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border ${getCategoryConfig(activePlace.category).bgBadge}`}>
+                      {getCategoryConfig(activePlace.category).label}
+                    </span>
+                    {activePlace.tags.some(t => ['Hidden Gems', 'Unseen'].includes(t)) && (
+                      <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center gap-1">
+                        <Sparkles className="w-2.5 h-2.5" /> Unseen
+                      </span>
                     )}
+                  </div>
+                  <h3 className="text-base sm:text-lg font-bold text-white leading-tight">
+                    {activePlace.name}
+                  </h3>
+                  <p className="text-[11px] text-zinc-400 mt-0.5">{activePlace.nameEn}</p>
+                  <p className="text-xs text-zinc-300 leading-relaxed mt-2.5">
+                    {activePlace.summary || activePlace.fullDescription}
+                  </p>
+                </div>
 
-                    {(activePlace.fee || activePlace.priceRange) && (
-                      <div className="p-3 rounded-2xl bg-zinc-900/70 border border-white/[0.06] flex items-start gap-2.5">
-                        <DollarSign className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                        <div>
-                          <span className="text-[10px] text-zinc-500 block">ค่าเข้า / ราคา</span>
-                          <span className="font-medium text-zinc-200 leading-tight block truncate">
-                            {activePlace.fee || activePlace.priceRange}
-                          </span>
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="p-3 rounded-2xl bg-zinc-900/70 border border-white/[0.06] flex items-start gap-2.5 col-span-2">
-                      <MapPin className="w-4 h-4 text-zinc-400 shrink-0 mt-0.5" />
-                      <div className="min-w-0 flex-1">
-                        <span className="text-[10px] text-zinc-500 block">ที่อยู่และตำแหน่ง</span>
-                        <span className="text-zinc-300 text-[11px] leading-tight block truncate">
-                          {activePlace.address}
+                {/* Key Metadata Grid */}
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  {activePlace.openingHours && (
+                    <div className="p-2.5 rounded-xl bg-zinc-900/80 border border-white/5 flex items-start gap-2">
+                      <Clock className="w-3.5 h-3.5 text-zinc-400 shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <span className="text-[10px] text-zinc-500 block">เวลาทำการ</span>
+                        <span className="font-semibold text-zinc-200 text-[11px] leading-tight block truncate">
+                          {activePlace.openingHours}
                         </span>
                       </div>
                     </div>
-                  </div>
-
-                  {/* Highlights Bullet List */}
-                  {activePlace.highlights && activePlace.highlights.length > 0 && (
-                    <div className="space-y-2">
-                      <span className="text-xs font-semibold text-zinc-200 flex items-center gap-1.5">
-                        <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
-                        ไฮไลต์สำคัญ
-                      </span>
-                      <ul className="space-y-1.5 text-xs text-zinc-300">
-                        {activePlace.highlights.slice(0, 4).map((hl, hIdx) => (
-                          <li key={hIdx} className="flex items-start gap-2">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 mt-1.5 shrink-0" />
-                            <span className="leading-snug">{hl}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
                   )}
 
-                  {/* Gallery Thumbnails */}
-                  {activePlaceGallery.length > 0 && (
-                    <div className="space-y-2">
-                      <span className="text-xs font-semibold text-zinc-200 flex items-center gap-1.5">
-                        <Camera className="w-3.5 h-3.5 text-zinc-400" />
-                        ภาพถ่ายสถานที่ ({activePlaceGallery.length})
-                      </span>
-                      <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
-                        {activePlaceGallery.map((imgUrl, iIdx) => (
-                          <button
-                            key={iIdx}
-                            onClick={() => setActiveImageIndex(iIdx)}
-                            className={`w-16 h-12 rounded-xl overflow-hidden shrink-0 border transition-all cursor-pointer ${
-                              activeImageIndex === iIdx
-                                ? 'border-emerald-400 ring-2 ring-emerald-400/30 scale-105'
-                                : 'border-white/10 opacity-60 hover:opacity-100'
-                            }`}
-                          >
-                            <img
-                              src={imgUrl}
-                              alt={`Thumb ${iIdx}`}
-                              className="w-full h-full object-cover"
-                              referrerPolicy="no-referrer"
-                            />
-                          </button>
-                        ))}
+                  {(activePlace.fee || activePlace.priceRange) && (
+                    <div className="p-2.5 rounded-xl bg-zinc-900/80 border border-white/5 flex items-start gap-2">
+                      <DollarSign className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <span className="text-[10px] text-zinc-500 block">ค่าเข้า / ราคา</span>
+                        <span className="font-semibold text-zinc-200 text-[11px] leading-tight block truncate">
+                          {activePlace.fee || activePlace.priceRange}
+                        </span>
                       </div>
                     </div>
                   )}
 
-                  {/* Local Guide Tips */}
-                  {activePlace.tips && activePlace.tips.length > 0 && (
-                    <div className="p-3.5 rounded-2xl bg-zinc-900/60 border border-white/[0.06] text-xs text-zinc-300 space-y-1">
-                      <span className="font-semibold text-zinc-200 flex items-center gap-1.5">
-                        💡 ข้อแนะนำสำหรับนักท่องเที่ยว
-                      </span>
-                      <p className="leading-relaxed text-[11px] text-zinc-400">
-                        {activePlace.tips.join(' ')}
-                      </p>
+                  {/* Address & GPS Coordinate with 1-Click Copy */}
+                  <div className="p-2.5 rounded-xl bg-zinc-900/80 border border-white/5 col-span-2 flex items-center justify-between gap-2">
+                    <div className="flex items-start gap-2 min-w-0">
+                      <MapPin className="w-3.5 h-3.5 text-zinc-400 shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <span className="text-[10px] text-zinc-500 block">พิกัด GPS</span>
+                        <span className="text-zinc-300 text-[11px] font-mono leading-tight block truncate">
+                          {activePlace.coordinates.lat.toFixed(4)}°N, {activePlace.coordinates.lng.toFixed(4)}°E
+                        </span>
+                      </div>
                     </div>
-                  )}
-
-                  {/* Action Buttons (Aligned Consistently) */}
-                  <div className="pt-2 mt-auto flex flex-col sm:flex-row gap-2">
-                    {onSelectPlaceToChat && (
-                      <button
-                        id={`chat-ask-ai-place-${activePlace.id}`}
-                        onClick={() => {
-                          onSelectPlaceToChat(
-                            `ขอข้อมูลเชิงลึก แผนเที่ยว และข้อแนะนำการเดินทางสำหรับ "${activePlace.name}" อำเภอ${activePlace.district} จังหวัดสระแก้ว`
-                          );
-                          onClose();
-                        }}
-                        className="flex-1 py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-semibold shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
-                      >
-                        <MessageSquarePlus className="w-4 h-4" />
-                        <span>ให้ AI วางแผน & แนะนำ</span>
-                      </button>
-                    )}
-
-                    <a
-                      id={`gmaps-navigate-place-${activePlace.id}`}
-                      href={getGoogleMapsUrl(activePlace)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="py-2.5 px-4 rounded-xl bg-zinc-800/80 hover:bg-zinc-700/80 border border-white/10 text-zinc-200 text-xs font-medium transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                    <button
+                      onClick={() => handleCopyGps(activePlace)}
+                      className="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[10px] font-medium flex items-center gap-1 shrink-0 transition-colors border border-white/10"
+                      title="คัดลอกพิกัด GPS"
                     >
-                      <Navigation className="w-4 h-4 text-emerald-400" />
-                      <span>เปิด Google Maps</span>
-                      <ExternalLink className="w-3.5 h-3.5 text-zinc-500" />
-                    </a>
+                      {copiedGps ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                      <span>{copiedGps ? 'คัดลอกแล้ว' : 'คัดลอก'}</span>
+                    </button>
                   </div>
                 </div>
+
+                {/* Highlights List */}
+                {activePlace.highlights && activePlace.highlights.length > 0 && (
+                  <div className="space-y-1.5">
+                    <span className="text-xs font-bold text-zinc-200 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                      ไฮไลต์สำคัญ
+                    </span>
+                    <ul className="space-y-1 text-xs text-zinc-300">
+                      {activePlace.highlights.slice(0, 3).map((hl, idx) => (
+                        <li key={idx} className="flex items-start gap-1.5">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 mt-1.5 shrink-0" />
+                          <span className="leading-snug text-[11.5px]">{hl}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {/* Best Time & Tips */}
+                {activePlace.bestTime && (
+                  <div className="p-2.5 rounded-xl bg-zinc-900/60 border border-white/5 text-xs text-zinc-300 space-y-0.5">
+                    <span className="text-[10px] text-zinc-500 font-semibold block">ช่วงเวลาแนะนำท่องเที่ยว</span>
+                    <span className="text-[11.5px] text-zinc-200">{activePlace.bestTime}</span>
+                  </div>
+                )}
+
+                {/* Action Buttons */}
+                <div className="pt-2 mt-auto flex flex-col gap-2">
+                  <a
+                    id={`desktop-gmaps-btn-${activePlace.id}`}
+                    href={getGoogleMapsUrl(activePlace)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-xs shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Navigation className="w-4 h-4 fill-zinc-950" />
+                    <span>เปิด Google Maps นำทาง</span>
+                    <ExternalLink className="w-3.5 h-3.5 opacity-80" />
+                  </a>
+
+                  {onSelectPlaceToChat && (
+                    <button
+                      id={`desktop-ask-ai-btn-${activePlace.id}`}
+                      onClick={() => {
+                        onSelectPlaceToChat(
+                          `ขอข้อมูลเชิงลึก แผนเที่ยว และข้อแนะนำการเดินทางสำหรับ "${activePlace.name}" อำเภอ${activePlace.district} จังหวัดสระแก้ว`
+                        );
+                        onClose();
+                      }}
+                      className="w-full py-2.5 px-4 rounded-xl bg-zinc-800/90 hover:bg-zinc-700 text-zinc-200 font-medium text-xs border border-white/10 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <MessageSquarePlus className="w-4 h-4 text-cyan-400" />
+                      <span>ถาม AI ผู้ช่วยท้องถิ่นเกี่ยวกับที่นี่</span>
+                    </button>
+                  )}
+                </div>
               </div>
-            ) : (
-              <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-zinc-500">
-                <Compass className="w-10 h-10 mb-3 text-zinc-600" />
-                <p className="text-sm font-medium text-zinc-400">เลือกสถานที่บนแผนที่</p>
-                <p className="text-xs text-zinc-500 mt-1">เพื่อเปิดดูรายละเอียดและภาพถ่าย</p>
+            </aside>
+          )}
+
+          {/* ========================================================================= */}
+          {/* 4. MOBILE BOTTOM SHEET DRAWER (MOBILE-FIRST)                              */}
+          {/* ========================================================================= */}
+          {activePlace && (
+            <div
+              id="mobile-place-drawer"
+              className={`md:hidden absolute bottom-0 left-0 right-0 z-30 bg-[#12131A] border-t border-white/15 rounded-t-2xl shadow-[0_-12px_40px_rgba(0,0,0,0.9)] transition-all duration-300 ${
+                mobileDrawerState === 'collapsed'
+                  ? 'translate-y-[calc(100%-48px)]'
+                  : mobileDrawerState === 'peek'
+                  ? 'max-h-[220px]'
+                  : 'max-h-[75vh] overflow-y-auto'
+              }`}
+            >
+              {/* Drawer Drag Handle Bar */}
+              <div
+                className="w-full py-2 flex flex-col items-center justify-center cursor-pointer select-none"
+                onClick={() => {
+                  setMobileDrawerState(
+                    mobileDrawerState === 'peek' ? 'expanded' : mobileDrawerState === 'expanded' ? 'peek' : 'peek'
+                  );
+                }}
+              >
+                <div className="w-10 h-1 rounded-full bg-zinc-600 mb-1" />
               </div>
-            )}
-          </aside>
+
+              <div className="px-4 pb-4">
+                {/* Peek View: Place Name, District, Hours, and Action Buttons */}
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-zinc-800 text-emerald-400 border border-emerald-500/30">
+                        อ.{activePlace.district}
+                      </span>
+                      <span className="text-[10px] text-zinc-400 truncate">
+                        {activePlace.openingHours || 'เปิดบริการทุกวัน'}
+                      </span>
+                    </div>
+                    <h3 className="text-sm font-bold text-white truncate mt-0.5">
+                      {activePlace.name}
+                    </h3>
+                  </div>
+
+                  <button
+                    onClick={() => setMobileDrawerState(mobileDrawerState === 'expanded' ? 'peek' : 'expanded')}
+                    className="p-1 rounded-lg bg-zinc-800 text-zinc-300 text-xs flex items-center gap-1 border border-white/10 shrink-0"
+                  >
+                    <span>{mobileDrawerState === 'expanded' ? 'ย่อ' : 'รายละเอียด'}</span>
+                    {mobileDrawerState === 'expanded' ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+
+                {/* Expanded Details Section */}
+                {mobileDrawerState === 'expanded' && (
+                  <div className="mt-3 space-y-3 pt-3 border-t border-white/10 animate-in fade-in duration-150">
+                    <p className="text-xs text-zinc-300 leading-relaxed">
+                      {activePlace.summary || activePlace.fullDescription}
+                    </p>
+
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <div className="p-2 rounded-xl bg-zinc-900 border border-white/5">
+                        <span className="text-[10px] text-zinc-500 block">ค่าเข้าชม / ราคา</span>
+                        <span className="font-medium text-zinc-200 text-[11px]">
+                          {activePlace.fee || activePlace.priceRange || 'ฟรี'}
+                        </span>
+                      </div>
+                      <div className="p-2 rounded-xl bg-zinc-900 border border-white/5">
+                        <span className="text-[10px] text-zinc-500 block">ช่วงเวลาแนะนำ</span>
+                        <span className="font-medium text-zinc-200 text-[11px] truncate block">
+                          {activePlace.bestTime || 'ตลอดทั้งปี'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {activePlace.highlights && activePlace.highlights.length > 0 && (
+                      <div className="space-y-1 text-xs text-zinc-300">
+                        <span className="font-semibold text-zinc-200 text-[11px] block">ไฮไลต์:</span>
+                        {activePlace.highlights.slice(0, 2).map((h, i) => (
+                          <div key={i} className="flex items-start gap-1.5 text-[11px]">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 mt-1 shrink-0" />
+                            <span>{h}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Quick Action Navigation Bar */}
+                <div className="mt-3 flex items-center gap-2">
+                  <a
+                    id={`mobile-gmaps-btn-${activePlace.id}`}
+                    href={getGoogleMapsUrl(activePlace)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 py-2.5 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-xs flex items-center justify-center gap-1.5 shadow-md cursor-pointer"
+                  >
+                    <Navigation className="w-3.5 h-3.5 fill-zinc-950" />
+                    <span>นำทาง GPS</span>
+                  </a>
+
+                  {onSelectPlaceToChat && (
+                    <button
+                      id={`mobile-ask-ai-btn-${activePlace.id}`}
+                      onClick={() => {
+                        onSelectPlaceToChat(
+                          `ขอข้อมูลเชิงลึก แผนเที่ยว และข้อแนะนำการเดินทางสำหรับ "${activePlace.name}" อำเภอ${activePlace.district} จังหวัดสระแก้ว`
+                        );
+                        onClose();
+                      }}
+                      className="py-2.5 px-3 rounded-xl bg-zinc-800 text-zinc-200 font-medium text-xs border border-white/10 flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <MessageSquarePlus className="w-3.5 h-3.5 text-cyan-400" />
+                      <span>ถาม AI</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>
