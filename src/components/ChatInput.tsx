@@ -277,8 +277,9 @@ export const ChatInput: React.FC<ChatInputProps> = ({
         </div>
       </div>
 
-      <div className="mt-2 text-center text-[10px] text-[#666]">
-        Sakaeo AI Local Guide อ้างอิงข้อมูลจริง 9 อำเภอ • โปรดตรวจสอบเวลาทำการและข้อกำหนดก่อนออกเดินทาง
+      <div className="mt-2 text-center text-[10.5px] text-[#888] flex items-center justify-center gap-1.5 flex-wrap px-2">
+        <span className="text-rose-400 font-medium">⚠️ Beta Version:</span>
+        <span>ข้อมูลบางส่วนอาจมีความคลาดเคลื่อน โปรดตรวจสอบเวลาทำการและรายละเอียดกับสถานที่จริงก่อนออกเดินทาง</span>
       </div>
     </div>
   );

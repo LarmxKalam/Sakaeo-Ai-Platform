@@ -245,8 +245,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <span className="bg-clip-text text-transparent bg-gradient-to-r from-emerald-400 to-cyan-400">
                     Sakaeo AI
                   </span>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded font-bold bg-[#212121] text-[#10a37f] uppercase border border-[#2f2f2f]">
-                    v2.5
+                  <span className="text-[10px] px-1.5 py-0.5 rounded font-bold bg-rose-500/20 text-rose-300 uppercase border border-rose-500/40">
+                    BETA
                   </span>
                 </h1>
                 <p className="text-[11px] text-[#888]">

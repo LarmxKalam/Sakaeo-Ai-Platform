@@ -22,6 +22,8 @@ import {
   Trash2,
   Share2,
   AlertCircle,
+  AlertTriangle,
+  X,
   ThumbsUp,
   ThumbsDown,
   Navigation,
@@ -64,6 +66,7 @@ export const ChatCanvas: React.FC<ChatCanvasProps> = ({
   const [showScrollBottomBtn, setShowScrollBottomBtn] = useState<boolean>(false);
   const [userScrolledUp, setUserScrolledUp] = useState<boolean>(false);
   const [feedbackState, setFeedbackState] = useState<Record<string, 'up' | 'down'>>({});
+  const [isBetaBannerDismissed, setIsBetaBannerDismissed] = useState<boolean>(false);
 
   // Auto-scroll to bottom during message arrival unless user scrolled up
   useEffect(() => {
@@ -215,6 +218,35 @@ export const ChatCanvas: React.FC<ChatCanvasProps> = ({
         </div>
       </header>
 
+      {/* Red Warning Notice Banner: Beta Version Testing */}
+      {!isBetaBannerDismissed && (
+        <div
+          id="beta-version-warning-banner"
+          role="alert"
+          className="bg-rose-950/80 border-b border-rose-500/40 text-rose-200 px-4 py-2.5 text-xs flex items-center justify-between gap-3 shrink-0 shadow-md backdrop-blur-sm z-10 animate-in fade-in duration-200"
+        >
+          <div className="flex items-center gap-2.5 min-w-0 max-w-4xl">
+            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-rose-200">
+              <span className="px-1.5 py-0.5 rounded bg-rose-500/30 text-rose-300 font-bold text-[10px] tracking-wider border border-rose-500/50 shrink-0">
+                BETA VERSION
+              </span>
+              <span className="font-semibold text-[11px] sm:text-xs text-rose-100">
+                ⚠️ ข้อความแจ้งเตือน: ระบบกำลังอยู่ในกระบวนการทดสอบ Beta Version อาจพบข้อผิดพลาดเเละข้อมูลที่ไม่ถูกต้องในบางฟีเจอร์
+              </span>
+            </div>
+          </div>
+          <button
+            id="dismiss-beta-banner-btn"
+            onClick={() => setIsBetaBannerDismissed(true)}
+            title="ปิดการแจ้งเตือนนี้"
+            className="p-1 rounded text-rose-400/80 hover:text-rose-200 hover:bg-rose-900/50 transition-colors shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Messages Scroll Area */}
       <div
         id="messages-scroll-container"
@@ -233,10 +265,29 @@ export const ChatCanvas: React.FC<ChatCanvasProps> = ({
             <h2 className="text-2xl md:text-3xl font-bold tracking-tight text-[#ececec] mb-2">
               Sakaeo AI Local Guide
             </h2>
-            <p className="text-sm text-[#888] max-w-lg mx-auto mb-8 leading-relaxed">
+            <p className="text-sm text-[#888] max-w-lg mx-auto mb-5 leading-relaxed">
               ผู้ช่วยข้อมูลและวางแผนท่องเที่ยวจังหวัดสระแก้วอัจฉริยะ ครอบคลุมทั้ง 9 อำเภอ
               เชื่อมโยงฐานข้อมูลสถานที่จริง พิกัด GPS อาหารญวน แหล่งช้อปปิ้ง และ Unseen
             </p>
+
+            {/* Red Warning Card in Hero */}
+            <div
+              id="hero-beta-warning-card"
+              className="mb-8 p-3.5 rounded-xl bg-rose-950/50 border border-rose-500/40 text-rose-200 text-xs flex items-center gap-3 text-left max-w-xl mx-auto shadow-sm"
+            >
+              <AlertTriangle className="w-5 h-5 text-rose-400 shrink-0" />
+              <div>
+                <div className="font-bold text-rose-300 flex items-center gap-1.5 text-[11px] uppercase tracking-wider mb-0.5">
+                  <span>ข้อความแจ้งเตือนสถานะระบบ</span>
+                  <span className="px-1.5 py-0.2 rounded bg-rose-500/30 text-rose-200 text-[10px] font-semibold border border-rose-500/50">
+                    BETA
+                  </span>
+                </div>
+                <div className="text-[11px] sm:text-xs text-rose-100 font-medium leading-relaxed">
+                  ระบบกำลังอยู่ในกระบวนการทดสอบ Beta Version อาจพบข้อผิดพลาดเเละข้อมูลที่ไม่ถูกต้องในบางฟีเจอร์
+                </div>
+              </div>
+            </div>
 
             {/* Suggested Prompt Cards Grid */}
             <div className="text-left mb-4">
