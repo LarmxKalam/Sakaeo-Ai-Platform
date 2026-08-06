@@ -21,7 +21,8 @@ import {
   Sparkles,
   Layers,
   ChevronRight,
-  Filter
+  Filter,
+  Camera
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -40,6 +41,7 @@ interface SidebarProps {
   onOpenTripPlanner: () => void;
   onOpenKnowledgeBase: () => void;
   onOpenMap: () => void;
+  onOpenPhotoGallery?: () => void;
   isMobileOpen: boolean;
   onCloseMobile: () => void;
 }
@@ -60,6 +62,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenTripPlanner,
   onOpenKnowledgeBase,
   onOpenMap,
+  onOpenPhotoGallery,
   isMobileOpen,
   onCloseMobile,
 }) => {
@@ -326,6 +329,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </span>
             <ChevronRight className="w-3 h-3 text-[#666]" />
           </button>
+
+          {onOpenPhotoGallery && (
+            <button
+              id="open-photo-gallery-btn"
+              onClick={() => {
+                onOpenPhotoGallery();
+                onCloseMobile();
+              }}
+              className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium text-[#999] hover:bg-[#212121] hover:text-[#ececec] transition-colors text-left"
+            >
+              <span className="flex items-center gap-2">
+                <Camera className="w-3.5 h-3.5 text-emerald-400" />
+                <span>แกลเลอรีภาพถ่ายจริง (Verified)</span>
+              </span>
+              <ChevronRight className="w-3 h-3 text-[#666]" />
+            </button>
+          )}
         </div>
 
         {/* District Filter Quick Selector */}

@@ -8,8 +8,8 @@ export function speakText(
   onEnd?: () => void,
   onError?: (err: any) => void
 ): boolean {
-  if (!('speechSynthesis' in window)) {
-    alert('เบราว์เซอร์ของคุณไม่รองรับฟังก์ชันอ่านออกเสียง (Speech Synthesis)');
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    onError?.(new Error('เบราว์เซอร์ของคุณไม่รองรับฟังก์ชันอ่านออกเสียง (Speech Synthesis)'));
     return false;
   }
 

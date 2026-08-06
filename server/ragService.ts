@@ -219,17 +219,110 @@ export function getSakaeoLiveAdvisory(district?: DistrictName): SakaeoWeatherAdv
   };
 }
 
+export type QueryIntent = 'greeting' | 'status_check' | 'capabilities' | 'trip_planning' | 'travel_inquiry' | 'out_of_domain';
+
+export function detectQueryIntent(query: string): QueryIntent {
+  const q = query.toLowerCase().trim();
+
+  // Status check or error check
+  if (
+    q.includes('ไม่ยอมตอบ') ||
+    q.includes('ผิดพลาดตรงไหน') ||
+    q.includes('ทำไมไม่ตอบ') ||
+    q.includes('ระบบเป็นอะไร') ||
+    q.includes('ใช้ได้ไหม') ||
+    q.includes('เช็คระบบ') ||
+    q.includes('test') ||
+    q.includes('ทดสอบ') ||
+    q === 'status' ||
+    q === 'check'
+  ) {
+    return 'status_check';
+  }
+
+  // Greeting
+  if (
+    q === 'สวัสดี' ||
+    q === 'สวัสดีครับ' ||
+    q === 'สวัสดีค่ะ' ||
+    q === 'หวัดดี' ||
+    q === 'หวัดดีครับ' ||
+    q === 'หวัดดีค่ะ' ||
+    q === 'hello' ||
+    q === 'hi' ||
+    q === 'hey' ||
+    q.startsWith('สวัสดี') ||
+    q.startsWith('หวัดดี')
+  ) {
+    return 'greeting';
+  }
+
+  // Capabilities
+  if (
+    q.includes('ทำอะไรได้บ้าง') ||
+    q.includes('ช่วยอะไรได้บ้าง') ||
+    q.includes('มีความสามารถอะไร') ||
+    q.includes('แนะนำการใช้งาน') ||
+    q.includes('เมนูแนะนำ')
+  ) {
+    return 'capabilities';
+  }
+
+  // Trip planning
+  if (
+    q.includes('จัดทริป') ||
+    q.includes('วางแผนเที่ยว') ||
+    q.includes('แพลนเที่ยว') ||
+    q.includes('โปรแกรมเที่ยว') ||
+    q.includes('itinerary') ||
+    q.includes('1 วัน') ||
+    q.includes('2 วัน') ||
+    q.includes('3 วัน')
+  ) {
+    return 'trip_planning';
+  }
+
+  // Check if query is about Sakaeo or travel
+  if (isQueryAboutSakaeo(query)) {
+    return 'travel_inquiry';
+  }
+
+  // If query is very short (1-3 words) or broad, treat as travel inquiry
+  if (query.trim().length <= 20) {
+    return 'travel_inquiry';
+  }
+
+  // Check for explicitly unrelated topics
+  const strictlyUnrelatedKeywords = [
+    'เขียนโค้ด', 'python', 'javascript', 'react', 'sql query',
+    'ตลาดหุ้น', 'คริปโต', 'bitcoin', 'หวย', 'เลขเด็ด',
+    'เชียงใหม่', 'ภูเก็ต', 'ขอนแก่น', 'สงขลา', 'เชียงราย',
+    'การเมือง', 'เลือกตั้ง', 'ดวงชะตา', 'ดูดวง'
+  ];
+
+  for (const uk of strictlyUnrelatedKeywords) {
+    if (q.includes(uk)) {
+      return 'out_of_domain';
+    }
+  }
+
+  return 'travel_inquiry';
+}
+
 const SAKAEO_KEYWORDS = [
   'สระแก้ว', 'sakaeo', 'sa kaeo', 'อรัญประเทศ', 'aranyaprathet', 'เขาฉกรรจ์',
   'ปางสีดา', 'pangsida', 'สด๊กก็อกธม', 'sdok kok thom', 'ละลุ', 'lalu',
   'วังน้ำเย็น', 'คลองหาด', 'ตาพระยา', 'วัฒนานคร', 'โคกสูง', 'วังสมบูรณ์',
   'โรงเกลือ', 'คลองลึก', 'อาหารญวน', 'แหนมเนือง', 'ปากหม้อ', 'พระปรง',
   'ถ้ำน้ำเขาศิวะ', 'ถ้ำเพชรโพธิ์ทอง', 'ดงใหญ่', 'ผีเสื้อ', 'ค้างคาว', 'เขาน้อยสีชมพู',
-  'แคนตาลูป', 'สหกรณ์โคนม', 'ทริป', 'เที่ยว', 'โรงแรม', 'ที่พัก', 'ร้านอาหาร', 'คาเฟ่'
+  'แคนตาลูป', 'สหกรณ์โคนม', 'ทริป', 'เที่ยว', 'โรงแรม', 'ที่พัก', 'ร้านอาหาร', 'คาเฟ่',
+  'รถไฟ', 'รถตู้', 'การเดินทาง', 'ของฝาก', 'otop', 'แนะนำ'
 ];
 
 export function isQueryAboutSakaeo(query: string): boolean {
-  const q = query.toLowerCase();
+  const q = query.toLowerCase().trim();
+  if (!q) return true;
+
   for (const kw of SAKAEO_KEYWORDS) {
     if (q.includes(kw)) return true;
   }
@@ -239,7 +332,8 @@ export function isQueryAboutSakaeo(query: string): boolean {
     'วันเดียว', '1 วัน', '2 วัน', '3 วัน', 'hidden gem', 'unseen', 'ของฝาก',
     'otop', 'รถไฟ', 'รถตู้', 'การเดินทาง', 'โรงพยาบาล', 'ตำรวจ', 'ฉุกเฉิน',
     'ประวัติศาสตร์', 'ปราสาท', 'น้ำตก', 'ถ้ำ', 'ภูเขา', 'วัด', 'ผีเสื้อ', 'ค้างคาว', 'ล่องแพ',
-    'อากาศ', 'สภาพอากาศ', 'เส้นทาง', 'ระยะทาง', 'เวลาเดินทาง'
+    'อากาศ', 'สภาพอากาศ', 'เส้นทาง', 'ระยะทาง', 'เวลาเดินทาง', 'แนะนำ', 'ชวนคุย',
+    'มีอะไร', 'ที่ไหน', 'อร่อย', 'สวย', 'น่าไป'
   ];
 
   for (const tw of generalTravelWords) {

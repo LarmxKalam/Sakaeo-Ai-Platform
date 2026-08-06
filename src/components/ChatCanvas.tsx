@@ -24,7 +24,8 @@ import {
   AlertCircle,
   ThumbsUp,
   ThumbsDown,
-  Navigation
+  Navigation,
+  Camera
 } from 'lucide-react';
 
 interface ChatCanvasProps {
@@ -39,6 +40,7 @@ interface ChatCanvasProps {
   onOpenTripPlanner: () => void;
   onOpenKnowledgeBase: () => void;
   onOpenMap: (place?: KnowledgeItem) => void;
+  onOpenPhotoGallery?: () => void;
 }
 
 export const ChatCanvas: React.FC<ChatCanvasProps> = ({
@@ -53,6 +55,7 @@ export const ChatCanvas: React.FC<ChatCanvasProps> = ({
   onOpenTripPlanner,
   onOpenKnowledgeBase,
   onOpenMap,
+  onOpenPhotoGallery,
 }) => {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -182,6 +185,18 @@ export const ChatCanvas: React.FC<ChatCanvasProps> = ({
             <BookOpen className="w-4 h-4 text-cyan-400" />
             <span className="hidden md:inline">ฐานข้อมูล</span>
           </button>
+
+          {onOpenPhotoGallery && (
+            <button
+              id="top-gallery-btn"
+              onClick={onOpenPhotoGallery}
+              title="ดูแกลเลอรีภาพถ่ายจริง จ.สระแก้ว"
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-[#999] hover:text-[#ececec] hover:bg-[#212121] transition-colors cursor-pointer border border-transparent hover:border-[#2f2f2f]"
+            >
+              <Camera className="w-4 h-4 text-emerald-400" />
+              <span className="hidden md:inline">ภาพถ่ายจริง</span>
+            </button>
+          )}
 
           {messages.length > 0 && (
             <button

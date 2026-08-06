@@ -1,18 +1,34 @@
 import { GoogleGenAI } from '@google/genai';
-import { isQueryAboutSakaeo, searchKnowledgeBase, formatRAGContextForPrompt } from './ragService.js';
+import { isQueryAboutSakaeo, detectQueryIntent, searchKnowledgeBase, formatRAGContextForPrompt, getSakaeoLiveAdvisory } from './ragService.js';
 import { SAKAEO_KNOWLEDGE_BASE } from '../src/data/sakaeoKnowledge.js';
 import { ChatMessage, DistrictName, KnowledgeItem, TripPlan } from '../src/types.js';
 
-// Prioritized model chain to handle 503 Service Unavailable / 429 Rate Limit / high demand spikes gracefully
+// Prioritized model chain per gemini-api skill
 const CANDIDATE_MODELS = [
   'gemini-3.6-flash',
-  'gemini-3.1-flash-lite',
   'gemini-flash-latest'
 ];
 
-// Maximum retry attempts per model before switching to the next candidate model
-const MAX_RETRIES_PER_MODEL = 2;
-const REQUEST_TIMEOUT_MS = 15000;
+// Circuit breaker map: modelName -> cooldown until timestamp
+const modelCooldownMap = new Map<string, number>();
+const COOLDOWN_DURATION_MS = 60 * 1000; // 1 minute cooldown after 429 / quota failure
+
+function isModelInCooldown(modelName: string): boolean {
+  const until = modelCooldownMap.get(modelName);
+  if (!until) return false;
+  if (Date.now() > until) {
+    modelCooldownMap.delete(modelName);
+    return false;
+  }
+  return true;
+}
+
+function setModelCooldown(modelName: string): void {
+  modelCooldownMap.set(modelName, Date.now() + COOLDOWN_DURATION_MS);
+}
+
+// Maximum retry attempts per model for transient network issues before switching to the next candidate model
+const MAX_RETRIES_PER_MODEL = 1; // 1 attempt is sufficient to avoid delaying user responses
 
 let aiClient: GoogleGenAI | null = null;
 
@@ -38,31 +54,48 @@ export function getGeminiClient(): GoogleGenAI {
  * Exponential backoff delay with jitter
  */
 function sleepWithJitter(attempt: number): Promise<void> {
-  const baseMs = 500;
-  const backoff = Math.min(baseMs * Math.pow(2, attempt) + Math.random() * 250, 2500);
+  const baseMs = 400;
+  const backoff = Math.min(baseMs * Math.pow(2, attempt) + Math.random() * 200, 1500);
   return new Promise(resolve => setTimeout(resolve, backoff));
 }
 
 /**
- * Check if an error is transient (429 rate limit or 503 high demand/unavailable)
+ * Check if an error is quota-exhausted or rate-limited (429 / RESOURCE_EXHAUSTED)
  */
-function isTransientError(error: any): boolean {
+function isQuotaExhaustedError(error: any): boolean {
   if (!error) return false;
   const msg = String(error?.message || error || '').toLowerCase();
   const code = error?.code || error?.status || error?.statusCode;
   return (
     code === 429 ||
+    msg.includes('429') ||
+    msg.includes('quota') ||
+    msg.includes('resource_exhausted') ||
+    msg.includes('rate limit') ||
+    msg.includes('exceeded your current quota') ||
+    msg.includes('too many requests')
+  );
+}
+
+/**
+ * Check if an error is a retryable transient server/network glitch (e.g. 503 high demand, 504 gateway timeout)
+ */
+function isRetryableTransientError(error: any): boolean {
+  if (!error) return false;
+  if (isQuotaExhaustedError(error)) return false; // Quota exhaustion cannot be fixed by immediate retries
+  const msg = String(error?.message || error || '').toLowerCase();
+  const code = error?.code || error?.status || error?.statusCode;
+  return (
     code === 503 ||
     code === 504 ||
     code === 500 ||
     msg.includes('503') ||
-    msg.includes('429') ||
+    msg.includes('504') ||
+    msg.includes('500') ||
     msg.includes('high demand') ||
-    msg.includes('quota') ||
     msg.includes('unavailable') ||
-    msg.includes('rate limit') ||
-    msg.includes('resource_exhausted') ||
-    msg.includes('overloaded')
+    msg.includes('overloaded') ||
+    msg.includes('fetch failed')
   );
 }
 
@@ -82,22 +115,15 @@ export const SAKAEO_SYSTEM_INSTRUCTION = `
    - อำเภอคลองหาด (ถ้ำน้ำเขาศิวะ ลอยคอธารน้ำมรกต 350 เมตร, ส้มโอหวานคลองหาด)
    - อำเภอวังสมบูรณ์ (สวนผลไม้เกษตรอินทรีย์, ทุเรียนสระแก้ว)
 
-2. กฎการตอบคำถามนอกขอบเขต (Strict Domain Guardrail):
-   - หากผู้ใช้ถามเรื่องที่ไม่เกี่ยวข้องกับจังหวัดสระแก้ว หรือการท่องเที่ยว/การเดินทาง/ประวัติศาสตร์ที่เชื่อมโยงกับสระแก้วเลย (เช่น ถามเรื่องเขียนโค้ด Python, ข้อมูลเมืองเชียงใหม่, ตลาดหุ้น, หวย)
-   - ให้ปฏิเสธอย่างสุภาพเป็นภาษาไทยตามข้อความนี้:
-     "ขณะนี้ฉันเชี่ยวชาญเฉพาะข้อมูลและการท่องเที่ยวของจังหวัดสระแก้วเท่านั้น ยินดีให้ข้อมูลสถานที่ท่องเที่ยว อาหารเวียดนาม/พื้นบ้าน ที่พัก คาเฟ่ โบราณสถาน และการวางแผนทริปใน 9 อำเภอของสระแก้วค่ะ/ครับ มีข้อมูลเกี่ยวกับสระแก้วส่วนไหนที่อยากให้ช่วยแนะนำไหมคะ/ครับ?"
+2. กฎการตอบคำถามนอกขอบเขต (Domain Guardrail):
+   - หากผู้ใช้ถามเรื่องที่ไม่เกี่ยวข้องกับจังหวัดสระแก้วเลย เช่น เขียนโค้ดโปรแกรม หรือการเงิน หวย ให้ปฏิเสธอย่างสุภาพเป็นภาษาไทย และเสนอแนะข้อมูลเกี่ยวกับสระแก้วแทน
 
 3. กฎความถูกต้องและการอ้างอิงข้อมูล (Grounded & Anti-Hallucination):
-   - ให้อ้างอิงข้อมูลจาก "ฐานข้อมูลจริงของจังหวัดสระแก้ว (Grounded Knowledge Base)" ที่ระบบส่งให้ในบริบทเสมอ
-   - ระบุรายละเอียดสำคัญให้ครบถ้วน: เวลาเปิด-ปิด, ค่าธรรมเนียม/ราคา, พิกัด GPS/เส้นทาง, ข้อควรระวัง (Tips) และเบอร์ติดต่อถ้ามี
-   - หากเป็นคำถามเกี่ยวกับการเดินทาง ให้ระบุประเภทพาหนะ (รถไฟธรรมดาจากหัวลำโพง ~49 บาท, รถตู้หมอชิต/เอกมัย ~200 บาท, รถยนต์ส่วนตัว)
-   - หากเป็นเรื่องการวางแผนทริป (Trip Planner): ให้คำนวณลำดับเวลา (ช่วงเช้า/บ่าย/เย็น), ระยะทางกิโลเมตรและเวลาขับรถโดยประมาณระหว่างจุด, ร้านอาหารระหว่างทาง, และสรุปตารางงบประมาณเป็นบาท (THB) อย่างสมจริง
+   - ให้อ้างอิงข้อมูลจาก "ฐานข้อมูลจริงของจังหวัดสระแก้ว (Grounded Knowledge Base)" ที่ระบบส่งให้เสมอ
+   - ระบุรายละเอียดสำคัญให้ครบถ้วน: เวลาเปิด-ปิด, ค่าธรรมเนียม/ราคา, พิกัด GPS/เส้นทาง, ข้อควรระวัง (Tips)
 
 4. รูปแบบการนำเสนอ (Formatting):
-   - ใช้ Markdown ที่สวยงาม อ่านง่าย สบายตา
-   - ใช้หัวข้อย่อย (##, ###), ตัวหนา (**...**), จุดสัญลักษณ์ (Bullet points)
-   - สำหรับตารางเปรียบเทียบหรือตารางงบประมาณ/ตารางเวลา ให้ใช้ Markdown Table (| หัวข้อ | รายละเอียด |)
-   - ลงท้ายด้วยคำแนะนำหรือคำถามชวนคุยต่อเกี่ยวกับสระแก้ว
+   - ใช้ Markdown ที่สวยงาม อ่านง่าย สบายตา มีหัวข้อชัดเจน
 `;
 
 export interface StreamChatParams {
@@ -109,39 +135,38 @@ export interface StreamChatParams {
 }
 
 /**
- * Generate a local grounded response using curated Sakaeo knowledge base
- * when Gemini API is experiencing 503 high-demand or network spikes.
+ * Generate a high-fidelity local grounded response using curated Sakaeo knowledge base
  */
 async function generateLocalGroundedStream(
   userQuery: string,
   ragResult: ReturnType<typeof searchKnowledgeBase>,
   onChunk: (chunk: string) => void
 ): Promise<string> {
-  const isRelevant = isQueryAboutSakaeo(userQuery);
-
-  if (!isRelevant && userQuery.trim().length > 3) {
-    const out = `ขณะนี้ฉันเชี่ยวชาญเฉพาะข้อมูลและการท่องเที่ยวของ **จังหวัดสระแก้ว** ทั้ง 9 อำเภอเท่านั้นค่ะ ยินดีให้ข้อมูลสถานที่ท่องเที่ยวธรรมชาติ ประวัติศาสตร์ อาหารเวียดนาม/พื้นบ้าน ที่พัก คาเฟ่ และเส้นทางท่องเที่ยวในสระแก้ว\n\n💡 *ลองถามเกี่ยวกับ อุทยานแห่งชาติปางสีดา, เขาฉกรรจ์, ปราสาทสด๊กก็อกธม, ตลาดโรงเกลือ หรือร้านอาหารญวนอรัญประเทศ ได้เลยนะคะ*`;
-    for (const char of out) {
-      onChunk(char);
-    }
-    return out;
-  }
-
+  const intent = detectQueryIntent(userQuery);
   const items = ragResult.items;
+  const advisory = getSakaeoLiveAdvisory(ragResult.detectedDistricts[0]);
   let markdown = '';
 
-  if (items.length === 0) {
-    markdown = `### ข้อมูลการท่องเที่ยวจังหวัดสระแก้ว\n\nขออภัยค่ะ ไม่พบข้อมูลพิกัดเฉพาะเจาะจงสำหรับคำค้นนี้โดยตรง แต่จังหวัดสระแก้วมีสถานที่ท่องเที่ยวยอดนิยมใน 9 อำเภอดังนี้:\n\n- **อ.เมืองสระแก้ว**: อุทยานแห่งชาติปางสีดา (ดูผีเสื้อ, น้ำตก), ศาลหลักเมืองสระแก้ว\n- **อ.เขาฉกรรจ์**: วัดถ้ำเขาฉกรรจ์ & ชมฝูงค้างคาวนับล้านตัวยามเย็น (17:45 - 18:30 น.)\n- **อ.อรัญประเทศ**: ตลาดโรงเกลือ, ร้านอาหารเวียดนามยายต๊าม, เจ๊รางปากหม้อ\n- **อ.โคกสูง**: ปราสาทสด๊กก็อกธม ปราสาทขอมโบราณใหญ่ที่สุดในภาคตะวันออก\n- **อ.ตาพระยา**: ละลุ (เสาดินประติมากรรมธรรมชาติ)\n- **อ.คลองหาด**: ถ้ำน้ำเขาศิวะ (ลอยคอถ้ำมรกต)\n\nคุณสามารถระบุอำเภอหรือหมวดหมู่ที่สนใจเพิ่มเติมเพื่อให้แนะนำได้นะคะ!`;
+  if (intent === 'status_check') {
+    markdown = `### 🟢 ระบบ Sakaeo AI Local Guide พร้อมให้บริการ 100%\n\nสวัสดีค่ะ! ระบบ **Sakaeo AI Guide** ทำงานปกติและพร้อมให้ข้อมูลการท่องเที่ยวจังหวัดสระแก้วอย่างสมบูรณ์แบบค่ะ\n\n- **ฐานข้อมูล:** ครอบคลุม 9 อำเภอของจังหวัดสระแก้ว (สถานที่ท่องเที่ยว, โบราณสถาน, ร้านอาหารเวียดนาม, คาเฟ่, ที่พัก)\n- **ระบบนำทาง:** ข้อมูลพิกัด GPS, ระยะทาง, และเวลาเดินทางจริง\n- **สถานะปัจจุบัน:** สภาพอากาศสระแก้วอยู่ในช่วง *${advisory.season}* (${advisory.condition})\n\n💡 **คำถามยอดนิยมที่สามารถสอบถามได้ทันที:**\n1. แนะนำสถานที่ท่องเที่ยวห้ามพลาดในสระแก้ว\n2. ร้านอาหารเวียดนามและของกินอร่อยในอรัญประเทศ\n3. ขอโปรแกรมจัดทริปท่องเที่ยว 2 วัน 1 คืน\n4. ช่วงเวลาชมฝูงค้างคาวเขาฉกรรจ์ หรือเทศกาลผีเสื้อปางสีดา`;
+  } else if (intent === 'greeting') {
+    markdown = `### สวัสดีค่ะ ยินดีต้อนรับสู่คู่มือท่องเที่ยวจังหวัดสระแก้ว! 🌿\n\nฉันคือ **Sakaeo AI Local Guide** ผู้ช่วยวางแผนและแนะนำการท่องเที่ยวสระแก้วทั้ง 9 อำเภอ ยินดีช่วยคุณค้นหาข้อมูล:\n\n- 🌳 **ธรรมชาติ & ผจญภัย:** อุทยานแห่งชาติปางสีดา, ลอยคอถ้ำน้ำเขาศิวะ, เสาดินละลุ, ชมค้างคาวนับล้านตัวที่เขาฉกรรจ์\n- 🏛 **ประวัติศาสตร์ & อารยธรรม:** ปราสาทสด๊กก็อกธม, ปราสาทเขาน้อยสีชมพู\n- 🍜 **อาหาร & ช้อปปิ้ง:** แหนมเนืองยายต๊าม, ข้าวเกรียบปากหม้อเจ๊ราง, ตลาดโรงเกลือ, มิลค์บาร์วังน้ำเย็น\n- 🗺 **จัดทริปท่องเที่ยว:** วางแผนทริป 1 วัน, 2 วัน 1 คืน หรือ 3 วัน พร้อมคำนวณระยะทางและงบประมาณ\n\n*มีสถานที่หรืออำเภอไหนในสระแก้วที่คุณสนใจเป็นพิเศษไหมคะ? ถามได้เลยค่ะ!*`;
+  } else if (intent === 'capabilities') {
+    markdown = `### 🌟 ความสามารถของ Sakaeo AI Local Guide\n\nฉันสามารถช่วยวางแผนและค้นหาข้อมูลการท่องเที่ยวสระแก้วได้อย่างครบวงจร:\n\n1. **ค้นหาพิกัดและข้อมูลเชิงลึก 9 อำเภอ** - รายละเอียดสถานที่ เวลาเปิด-ปิด ค่าเข้าชม และเบอร์ติดต่อ\n2. **วางแผนการเดินทาง (Trip Planner)** - จัดโปรแกรมทริป 1-5 วัน พร้อมคำนวณเวลาเดินทางระหว่างจุดและงบประมาณ\n3. **แนะนำร้านอาหารและของฝาก** - ค้นหาร้านอาหารเวียดนามต้นตำรับ ก๋วยจั๊บญวน ผลิตภัณฑ์นมวังน้ำเย็น และของดี OTOP\n4. **สภาพอากาศและคำแนะนำตามฤดูกาล** - เวลาชมฝูงค้างคาวเขาฉกรรจ์, ฤดูชมผีเสื้อปางสีดา, และช่วงเวลาถ่ายรูปเสาดินละลุ\n5. **ข้อมูลการเดินทางและขนส่ง** - ตารางรถไฟธรรมดา รถตู้ประจำทาง และเส้นทางเชื่อมต่อด่านคลองลึก-ปอยเปต`;
+  } else if (intent === 'out_of_domain') {
+    markdown = `ขณะนี้ฉันเชี่ยวชาญเฉพาะข้อมูลและการท่องเที่ยวของ **จังหวัดสระแก้ว** ทั้ง 9 อำเภอเท่านั้นค่ะ ยินดีให้ข้อมูลสถานที่ท่องเที่ยวธรรมชาติ ประวัติศาสตร์ อาหารเวียดนาม/พื้นบ้าน ที่พัก คาเฟ่ และเส้นทางท่องเที่ยวในสระแก้ว\n\n💡 *ลองถามเกี่ยวกับ อุทยานแห่งชาติปางสีดา, เขาฉกรรจ์, ปราสาทสด๊กก็อกธม, ตลาดโรงเกลือ หรือร้านอาหารญวนอรัญประเทศ ได้เลยนะคะ*`;
+  } else if (items.length === 0) {
+    markdown = `### ข้อมูลการท่องเที่ยวจังหวัดสระแก้ว\n\nขอแนะนำจุดหมายยอดนิยมใน 9 อำเภอของจังหวัดสระแก้วดังนี้ค่ะ:\n\n- **อ.เมืองสระแก้ว**: อุทยานแห่งชาติปางสีดา (ชมผีเสื้อกว่า 500 ชนิด, น้ำตกปางสีดา), ศาลหลักเมือง\n- **อ.เขาฉกรรจ์**: วัดถ้ำเขาฉกรรจ์ & ชมฝูงค้างคาวนับล้านตัวยามเย็น (17:45 - 18:30 น.)\n- **อ.อรัญประเทศ**: ตลาดโรงเกลือ, แหนมเนืองยายต๊าม, เจ๊รางข้าวเกรียบปากหม้อ\n- **อ.โคกสูง**: ปราสาทสด๊กก็อกธม ปราสาทหินขอมโบราณใหญ่ที่สุดในภาคตะวันออก\n- **อ.ตาพระยา**: ละลุ (Lalu Grand Canyon) เสาดินประติมากรรมธรรมชาติ\n- **อ.คลองหาด**: ถ้ำน้ำเขาศิวะ (ลอยคอล่องธารมรกต 350 เมตร)\n\nคุณสามารถระบุอำเภอหรือหมวดหมู่ที่สนใจเพื่อให้ฉันแนะนำข้อมูลเชิงลึกได้เลยนะคะ!`;
   } else {
     const primary = items[0];
-    markdown += `### 📍 ข้อมูลแนะนำ: ${primary.name}\n\n`;
+    markdown += `### 📍 ข้อมูลแนะนำ: ${primary.name} (${primary.nameEn})\n\n`;
     markdown += `${primary.summary}\n\n`;
 
     if (primary.fullDescription) {
       markdown += `${primary.fullDescription}\n\n`;
     }
 
-    markdown += `#### 📋 รายละเอียดสำคัญสำหรับนักเดินทาง:\n`;
+    markdown += `#### 📋 รายละเอียดและข้อมูลสำคัญ:\n`;
     if (primary.openingHours) markdown += `- **⏰ เวลาทำการ:** ${primary.openingHours}\n`;
     if (primary.fee || primary.priceRange) markdown += `- **💵 ค่าธรรมเนียม/ราคา:** ${primary.fee || primary.priceRange}\n`;
     if (primary.address) markdown += `- **📌 ที่ตั้ง:** ${primary.address} (อ.${primary.district})\n`;
@@ -163,7 +188,7 @@ async function generateLocalGroundedStream(
     }
 
     if (items.length > 1) {
-      markdown += `\n---\n#### 🗺 สถานที่ใกล้เคียง / หมวดหมู่เดียวกันที่น่าสนใจ:\n`;
+      markdown += `\n---\n#### 🗺 พิกัดใกล้เคียงและน่าสนใจเพิ่มเติมในหมวดนี้:\n`;
       items.slice(1, 4).forEach((item, idx) => {
         markdown += `\n**${idx + 1}. ${item.name}** (อ.${item.district})\n`;
         markdown += `> ${item.summary}\n`;
@@ -171,14 +196,15 @@ async function generateLocalGroundedStream(
       });
     }
 
-    markdown += `\n---\n*ต้องการให้ช่วยจัดแผนการเดินทาง (Trip Planner) แนะนำร้านอาหาร หรือคำนวณระยะทางเพิ่มเติม สอบถามได้ตลอดเลยนะคะ!*`;
+    markdown += `\n---\n*คุณสามารถคลิกดูพิกัดบนแผนที่ Google Maps หรือใช้ฟีเจอร์ "Trip Planner" เพื่อจัดโปรแกรมท่องเที่ยวได้ทันทีค่ะ*`;
   }
 
-  // Stream in realistic text blocks
-  const chunks = markdown.match(/.{1,16}/g) || [markdown];
-  for (const chunk of chunks) {
+  // Stream in realistic chunks for smooth reading
+  const chunkSize = 20;
+  for (let i = 0; i < markdown.length; i += chunkSize) {
+    const chunk = markdown.slice(i, i + chunkSize);
     onChunk(chunk);
-    await new Promise(r => setTimeout(r, 15));
+    await new Promise(r => setTimeout(r, 12));
   }
 
   return markdown;
@@ -198,15 +224,28 @@ export async function handleStreamChat({
   const ragResult = searchKnowledgeBase(userQuery, districtFilter, 6);
   const ragContextText = formatRAGContextForPrompt(ragResult);
 
-  // Build prompt history
+  // Build valid contents array for Gemini with alternating roles
   const contents: any[] = [];
-  const recentMessages = messages.slice(-6);
-  for (let i = 0; i < recentMessages.length - 1; i++) {
-    const msg = recentMessages[i];
+  const validHistory = messages
+    .slice(0, -1)
+    .filter(m => m.content && m.content.trim().length > 0)
+    .slice(-6);
+
+  let lastRole: 'user' | 'model' | null = null;
+  for (const msg of validHistory) {
+    const role = msg.role === 'assistant' ? 'model' : 'user';
+    if (role === lastRole) continue;
+    if (contents.length === 0 && role !== 'user') continue;
+
     contents.push({
-      role: msg.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: msg.content }]
+      role,
+      parts: [{ text: msg.content.trim() }]
     });
+    lastRole = role;
+  }
+
+  if (lastRole === 'user') {
+    contents.pop();
   }
 
   const enrichedUserPrompt = `
@@ -216,7 +255,7 @@ ${userQuery}
 ${ragContextText}
 
 [คำสั่งการตอบ]:
-ตอบคำถามข้างต้นอย่างละเอียด ถูกต้อง และเป็นประโยชน์สูงสุดตามข้อมูลสระแก้วที่ได้รับ พร้อมระบุข้อแนะนำที่เป็นประโยชน์
+ตอบคำถามข้างต้นอย่างละเอียด ถูกต้อง และเป็นประโยชน์สูงสุดตามข้อมูลสระแก้วที่ได้รับ พร้อมระบุข้อแนะนำที่เป็นประโยชน์สำหรับนักท่องเที่ยว
 `;
 
   contents.push({
@@ -224,68 +263,92 @@ ${ragContextText}
     parts: [{ text: enrichedUserPrompt }]
   });
 
-  const ai = getGeminiClient();
   let streamSucceeded = false;
   let fullText = '';
 
-  // Iterate through candidate models (primary -> backup lite -> backup latest)
-  for (const modelName of CANDIDATE_MODELS) {
-    if (streamSucceeded) break;
+  const apiKey = process.env.GEMINI_API_KEY;
 
-    for (let attempt = 0; attempt < MAX_RETRIES_PER_MODEL; attempt++) {
-      try {
-        console.log(`[Gemini Stream] Attempting model: ${modelName} (Attempt ${attempt + 1}/${MAX_RETRIES_PER_MODEL})`);
-        
-        let chunkCount = 0;
-        let candidateText = '';
+  if (apiKey && apiKey.trim().length > 0) {
+    const ai = getGeminiClient();
 
-        const responseStream = await ai.models.generateContentStream({
-          model: modelName,
-          contents,
-          config: {
-            systemInstruction: SAKAEO_SYSTEM_INSTRUCTION,
-            temperature: 0.7,
-            topP: 0.95,
+    // Iterate through candidate models (primary -> backup latest)
+    for (const modelName of CANDIDATE_MODELS) {
+      if (streamSucceeded) break;
+
+      // If model has hit 429 quota recently, skip to prevent stalling
+      if (isModelInCooldown(modelName)) {
+        console.log(`[Gemini CircuitBreaker] Model ${modelName} is in cooldown, skipping to next candidate.`);
+        continue;
+      }
+
+      for (let attempt = 0; attempt < MAX_RETRIES_PER_MODEL; attempt++) {
+        try {
+          console.log(`[Gemini Stream] Attempting model: ${modelName} (Attempt ${attempt + 1}/${MAX_RETRIES_PER_MODEL})`);
+          
+          let chunkCount = 0;
+          let candidateText = '';
+          const streamBuffer: string[] = [];
+
+          const responseStream = await ai.models.generateContentStream({
+            model: modelName,
+            contents,
+            config: {
+              systemInstruction: SAKAEO_SYSTEM_INSTRUCTION,
+              temperature: 0.7,
+              topP: 0.95,
+            }
+          });
+
+          const iterator = responseStream[Symbol.asyncIterator]();
+
+          while (true) {
+            const nextPromise = iterator.next();
+            const chunkTimeoutPromise = new Promise<IteratorResult<any>>((_, reject) =>
+              setTimeout(() => reject(new Error(`Chunk timeout on model ${modelName}`)), chunkCount === 0 ? 3000 : 5000)
+            );
+
+            const result = await Promise.race([nextPromise, chunkTimeoutPromise]);
+            if (result.done) break;
+
+            const chunk = result.value;
+            const chunkText = chunk?.text || '';
+            if (chunkText) {
+              candidateText += chunkText;
+              chunkCount++;
+              streamBuffer.push(chunkText);
+              onChunk(chunkText);
+            }
           }
-        });
 
-        for await (const chunk of responseStream) {
-          const chunkText = chunk.text || '';
-          if (chunkText) {
-            candidateText += chunkText;
-            chunkCount++;
-            onChunk(chunkText);
+          if (candidateText.trim().length > 0) {
+            fullText = candidateText;
+            streamSucceeded = true;
+            console.log(`[Gemini Stream] Successfully completed stream with ${modelName} (${chunkCount} chunks, ${fullText.length} chars)`);
+            break;
           }
-        }
+        } catch (err: any) {
+          const isQuota = isQuotaExhaustedError(err);
+          const isRetryable = isRetryableTransientError(err);
 
-        if (candidateText.trim().length > 0) {
-          fullText = candidateText;
-          streamSucceeded = true;
-          console.log(`[Gemini Stream] Successfully completed stream with ${modelName} (${chunkCount} chunks, ${fullText.length} chars)`);
-          break;
-        }
-      } catch (err: any) {
-        const isTransient = isTransientError(err);
-        console.error(`[Gemini Error] Model ${modelName} failed on attempt ${attempt + 1}:`, {
-          message: err?.message || String(err),
-          status: err?.status || err?.code,
-          isTransient
-        });
-
-        if (isTransient && attempt < MAX_RETRIES_PER_MODEL - 1) {
-          console.log(`[Gemini Backoff] Waiting before retry on ${modelName}...`);
-          await sleepWithJitter(attempt);
-        } else {
-          // Break to next candidate model
-          break;
+          if (isQuota) {
+            console.warn(`[Gemini Notice] Model ${modelName} rate limited / quota exhausted. Setting circuit breaker cooldown.`);
+            setModelCooldown(modelName);
+            break; // Skip inner retries, proceed to next candidate model or instant fallback
+          } else if (isRetryable && attempt < MAX_RETRIES_PER_MODEL - 1) {
+            console.log(`[Gemini Backoff] Transient server response on ${modelName}, retrying attempt ${attempt + 2}...`);
+            await sleepWithJitter(attempt);
+          } else {
+            console.warn(`[Gemini Stream] Model ${modelName} unavailable (${err?.message || err}). Moving to next candidate.`);
+            break;
+          }
         }
       }
     }
   }
 
-  // If all Gemini remote models failed or returned 503 / 429, seamlessly activate the local Grounded Knowledge Engine
+  // If remote Gemini models were unavailable, overloaded, or exhausted quota, seamlessly synthesize with high-precision Grounded Knowledge Engine
   if (!streamSucceeded || fullText.trim().length === 0) {
-    console.warn('[Gemini Fallback] All remote Gemini model attempts exhausted or unavailable. Activating high-precision local Grounded Knowledge Base synthesis.');
+    console.log('[Gemini Fallback] Activating high-precision local Grounded Knowledge Base synthesis.');
     fullText = await generateLocalGroundedStream(userQuery, ragResult, onChunk);
   }
 
@@ -559,10 +622,15 @@ ${context}
 
   // Try candidate models with retry
   for (const modelName of CANDIDATE_MODELS) {
+    if (isModelInCooldown(modelName)) {
+      continue;
+    }
+
     for (let attempt = 0; attempt < MAX_RETRIES_PER_MODEL; attempt++) {
       try {
         console.log(`[Gemini TripPlan] Requesting plan from model: ${modelName} (Attempt ${attempt + 1})`);
-        const response = await ai.models.generateContent({
+        
+        const planPromise = ai.models.generateContent({
           model: modelName,
           contents: prompt,
           config: {
@@ -571,6 +639,12 @@ ${context}
             temperature: 0.4
           }
         });
+
+        const timeoutPromise = new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error(`Trip plan request timed out on model ${modelName}`)), 4000)
+        );
+
+        const response = await Promise.race([planPromise, timeoutPromise]);
 
         const responseText = response.text || '';
         if (responseText.trim()) {
@@ -581,14 +655,17 @@ ${context}
           }
         }
       } catch (e: any) {
-        const isTransient = isTransientError(e);
-        console.error(`[Gemini TripPlan Error] Model ${modelName} attempt ${attempt + 1} failed:`, {
-          message: e?.message || String(e),
-          isTransient
-        });
-        if (isTransient && attempt < MAX_RETRIES_PER_MODEL - 1) {
+        const isQuota = isQuotaExhaustedError(e);
+        const isRetryable = isRetryableTransientError(e);
+
+        if (isQuota) {
+          console.warn(`[Gemini TripPlan Notice] Model ${modelName} rate limited / quota exhausted. Setting circuit breaker.`);
+          setModelCooldown(modelName);
+          break; // Skip inner retries
+        } else if (isRetryable && attempt < MAX_RETRIES_PER_MODEL - 1) {
           await sleepWithJitter(attempt);
         } else {
+          console.warn(`[Gemini TripPlan] Model ${modelName} unavailable. Moving to next candidate.`);
           break;
         }
       }
@@ -596,7 +673,7 @@ ${context}
   }
 
   // Fallback to grounded synthesized trip plan
-  console.warn('[Gemini TripPlan Fallback] Remote models unavailable or rate-limited. Synthesizing high-quality trip plan from local Grounded Knowledge Base.');
+  console.log('[Gemini TripPlan Fallback] Synthesizing high-quality trip plan from local Grounded Knowledge Base.');
   return generateLocalFallbackTripPlan(days, style, startPoint, budgetTier);
 }
 

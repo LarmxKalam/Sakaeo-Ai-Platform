@@ -1,18 +1,35 @@
 import React, { useState } from 'react';
 import { KnowledgeItem, DistrictName, KnowledgeCategory } from '../types';
 import { SAKAEO_KNOWLEDGE_BASE, SAKAEO_DISTRICTS } from '../data/sakaeoKnowledge';
-import { BookOpen, Search, MapPin, Clock, DollarSign, ExternalLink, ShieldCheck, X, Navigation, MessageSquarePlus, Tag } from 'lucide-react';
+import { getRealImageUrlsForPlace } from '../data/sakaeoRealPhotos';
+import {
+  BookOpen,
+  Search,
+  MapPin,
+  Clock,
+  DollarSign,
+  ExternalLink,
+  ShieldCheck,
+  X,
+  Navigation,
+  MessageSquarePlus,
+  Tag,
+  Camera,
+  CheckCircle2
+} from 'lucide-react';
 
 interface KnowledgeBaseModalProps {
   isOpen: boolean;
   onClose: () => void;
   onAskAboutPlace: (placeName: string) => void;
+  onOpenPhotoGallery?: (placeId?: string) => void;
 }
 
 export const KnowledgeBaseModal: React.FC<KnowledgeBaseModalProps> = ({
   isOpen,
   onClose,
   onAskAboutPlace,
+  onOpenPhotoGallery,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDistrict, setSelectedDistrict] = useState<DistrictName | 'all'>('all');
@@ -171,88 +188,138 @@ export const KnowledgeBaseModal: React.FC<KnowledgeBaseModalProps> = ({
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {filteredItems.map(item => (
-                <div
-                  key={item.id}
-                  id={`kb-item-card-${item.id}`}
-                  className="p-4 rounded-xl bg-[#212121] border border-[#2f2f2f] hover:border-[#3f3f3f] shadow-xs transition-all flex flex-col justify-between group"
-                >
-                  <div>
-                    <div className="flex items-start justify-between gap-1.5 mb-1.5">
-                      <h4 className="font-bold text-[#ececec] text-xs md:text-sm leading-snug group-hover:text-[#10a37f] transition-colors">
-                        {item.name}
-                      </h4>
-                      <span className="shrink-0 px-2 py-0.5 rounded text-[10px] bg-[#171717] border border-[#2f2f2f] text-[#10a37f] font-semibold">
-                        อ.{item.district}
-                      </span>
-                    </div>
+              {filteredItems.map(item => {
+                const realImages = getRealImageUrlsForPlace(item.id);
+                const hasRealPhoto = realImages.length > 0;
 
-                    <p className="text-[#aaa] text-xs line-clamp-3 mb-3 leading-relaxed">
-                      {item.summary}
-                    </p>
+                return (
+                  <div
+                    key={item.id}
+                    id={`kb-item-card-${item.id}`}
+                    className="rounded-xl bg-[#212121] border border-[#2f2f2f] hover:border-[#3f3f3f] shadow-xs transition-all flex flex-col justify-between group overflow-hidden"
+                  >
+                    {/* Real photo thumbnail header if available */}
+                    {hasRealPhoto && (
+                      <div
+                        className="relative h-32 w-full overflow-hidden bg-slate-900 cursor-pointer"
+                        onClick={() => {
+                          if (onOpenPhotoGallery) {
+                            onOpenPhotoGallery(item.id);
+                            onClose();
+                          }
+                        }}
+                      >
+                        <img
+                          src={realImages[0]}
+                          alt={item.name}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          referrerPolicy="no-referrer"
+                          loading="lazy"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-[#212121] via-[#212121]/30 to-transparent" />
+                        <div className="absolute top-2 left-2 flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/70 border border-emerald-500/40 text-emerald-300 text-[10px] font-semibold backdrop-blur-md">
+                          <CheckCircle2 className="w-2.5 h-2.5" />
+                          ภาพจริง
+                        </div>
+                      </div>
+                    )}
 
-                    {/* Metadata details */}
-                    <div className="space-y-1.5 text-[11px] text-[#888] mb-3">
-                      {item.openingHours && (
-                        <div className="flex items-center gap-1.5">
-                          <Clock className="w-3 h-3 text-amber-400 shrink-0" />
-                          <span className="truncate">{item.openingHours}</span>
+                    <div className="p-4 flex-1 flex flex-col justify-between">
+                      <div>
+                        <div className="flex items-start justify-between gap-1.5 mb-1.5">
+                          <h4 className="font-bold text-[#ececec] text-xs md:text-sm leading-snug group-hover:text-[#10a37f] transition-colors">
+                            {item.name}
+                          </h4>
+                          <span className="shrink-0 px-2 py-0.5 rounded text-[10px] bg-[#171717] border border-[#2f2f2f] text-[#10a37f] font-semibold">
+                            อ.{item.district}
+                          </span>
                         </div>
-                      )}
-                      {(item.fee || item.priceRange) && (
-                        <div className="flex items-center gap-1.5">
-                          <DollarSign className="w-3 h-3 text-[#10a37f] shrink-0" />
-                          <span className="truncate">{item.fee || item.priceRange}</span>
-                        </div>
-                      )}
-                      {item.address && (
-                        <div className="flex items-center gap-1.5">
-                          <MapPin className="w-3 h-3 text-rose-400 shrink-0" />
-                          <span className="truncate">{item.address}</span>
-                        </div>
-                      )}
-                    </div>
 
-                    {/* Tags */}
-                    <div className="flex flex-wrap gap-1 mb-3">
-                      {item.tags.slice(0, 3).map((tag, tIdx) => (
-                        <span
-                          key={tIdx}
-                          className="px-1.5 py-0.5 rounded text-[9px] bg-[#171717] text-[#777] border border-[#2f2f2f]"
+                        <p className="text-[#aaa] text-xs line-clamp-3 mb-3 leading-relaxed">
+                          {item.summary}
+                        </p>
+
+                        {/* Metadata details */}
+                        <div className="space-y-1.5 text-[11px] text-[#888] mb-3">
+                          {item.openingHours && (
+                            <div className="flex items-center gap-1.5">
+                              <Clock className="w-3 h-3 text-amber-400 shrink-0" />
+                              <span className="truncate">{item.openingHours}</span>
+                            </div>
+                          )}
+                          {(item.fee || item.priceRange) && (
+                            <div className="flex items-center gap-1.5">
+                              <DollarSign className="w-3 h-3 text-[#10a37f] shrink-0" />
+                              <span className="truncate">{item.fee || item.priceRange}</span>
+                            </div>
+                          )}
+                          {item.address && (
+                            <div className="flex items-center gap-1.5">
+                              <MapPin className="w-3 h-3 text-rose-400 shrink-0" />
+                              <span className="truncate">{item.address}</span>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Tags */}
+                        <div className="flex flex-wrap gap-1 mb-3">
+                          {item.tags.slice(0, 3).map((tag, tIdx) => (
+                            <span
+                              key={tIdx}
+                              className="px-1.5 py-0.5 rounded text-[9px] bg-[#171717] text-[#777] border border-[#2f2f2f]"
+                            >
+                              #{tag}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Actions */}
+                      <div className="pt-3 border-t border-[#2f2f2f] flex items-center justify-between gap-1.5 mt-auto">
+                        <button
+                          id={`ask-ai-about-${item.id}`}
+                          onClick={() => {
+                            onAskAboutPlace(`ขอข้อมูลแบบละเอียดของ "${item.name}" ในอำเภอ${item.district} สระแก้ว ทั้งประวัติ ไฮไลต์ เวลาที่ควรไป และร้านอาหารใกล้เคียง`);
+                            onClose();
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#10a37f] hover:bg-[#0e906f] text-white text-[11px] font-medium transition-colors cursor-pointer"
                         >
-                          #{tag}
-                        </span>
-                      ))}
+                          <MessageSquarePlus className="w-3 h-3" />
+                          <span>ถาม AI</span>
+                        </button>
+
+                        <div className="flex items-center gap-1">
+                          {hasRealPhoto && onOpenPhotoGallery && (
+                            <button
+                              id={`view-photo-${item.id}`}
+                              onClick={() => {
+                                onOpenPhotoGallery(item.id);
+                                onClose();
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-[#171717] hover:bg-[#2a2a2a] border border-[#2f2f2f] text-emerald-400 text-[11px] font-medium transition-colors cursor-pointer"
+                              title="ดูภาพถ่ายจริง"
+                            >
+                              <Camera className="w-3 h-3" />
+                              <span>ดูรูป ({realImages.length})</span>
+                            </button>
+                          )}
+
+                          <a
+                            id={`gmaps-nav-${item.id}`}
+                            href={getGoogleMapsUrl(item)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-[#171717] hover:bg-[#2a2a2a] border border-[#2f2f2f] text-[#ececec] text-[11px] font-medium transition-colors cursor-pointer"
+                          >
+                            <Navigation className="w-3 h-3 text-[#10a37f]" />
+                            <span>พิกัด</span>
+                          </a>
+                        </div>
+                      </div>
                     </div>
                   </div>
-
-                  {/* Actions */}
-                  <div className="pt-3 border-t border-[#2f2f2f] flex items-center justify-between gap-1.5 mt-auto">
-                    <button
-                      id={`ask-ai-about-${item.id}`}
-                      onClick={() => {
-                        onAskAboutPlace(`ขอข้อมูลแบบละเอียดของ "${item.name}" ในอำเภอ${item.district} สระแก้ว ทั้งประวัติ ไฮไลต์ เวลาที่ควรไป และร้านอาหารใกล้เคียง`);
-                        onClose();
-                      }}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#10a37f] hover:bg-[#0e906f] text-white text-[11px] font-medium transition-colors cursor-pointer"
-                    >
-                      <MessageSquarePlus className="w-3 h-3" />
-                      <span>ถาม AI</span>
-                    </button>
-
-                    <a
-                      id={`gmaps-nav-${item.id}`}
-                      href={getGoogleMapsUrl(item)}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#171717] hover:bg-[#2a2a2a] border border-[#2f2f2f] text-[#ececec] text-[11px] font-medium transition-colors cursor-pointer"
-                    >
-                      <Navigation className="w-3 h-3 text-[#10a37f]" />
-                      <span>เปิดพิกัด</span>
-                    </a>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

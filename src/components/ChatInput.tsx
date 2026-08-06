@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { DistrictName } from '../types';
 import { SAKAEO_SUGGESTED_PROMPTS } from '../data/sakaeoKnowledge';
-import { Send, Square, Mic, MicOff, Sparkles, X, CornerDownLeft } from 'lucide-react';
+import { Send, Square, Mic, MicOff, Sparkles, X, CornerDownLeft, AlertCircle } from 'lucide-react';
 
 interface ChatInputProps {
   onSendMessage: (text: string) => void;
@@ -22,6 +22,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
 }) => {
   const [inputText, setInputText] = useState('');
   const [isListening, setIsListening] = useState(false);
+  const [voiceErrorMsg, setVoiceErrorMsg] = useState<string | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const recognitionRef = useRef<any>(null);
 
@@ -33,19 +34,49 @@ export const ChatInput: React.FC<ChatInputProps> = ({
     }
   }, [inputText]);
 
+  // Clear voice error message after 6 seconds
+  useEffect(() => {
+    if (voiceErrorMsg) {
+      const timer = setTimeout(() => {
+        setVoiceErrorMsg(null);
+      }, 6000);
+      return () => clearTimeout(timer);
+    }
+  }, [voiceErrorMsg]);
+
   // Handle Speech Recognition
-  const toggleVoiceInput = () => {
+  const toggleVoiceInput = async () => {
     const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
 
     if (!SpeechRecognition) {
-      alert('เบราว์เซอร์ของคุณยังไม่รองรับการพิมพ์ด้วยเสียง (Speech Recognition)');
+      setVoiceErrorMsg('เบราว์เซอร์ของคุณยังไม่รองรับการพิมพ์ด้วยเสียง (Web Speech API)');
       return;
     }
 
     if (isListening) {
-      recognitionRef.current?.stop();
+      try {
+        recognitionRef.current?.stop();
+      } catch (e) {
+        // ignore
+      }
       setIsListening(false);
       return;
+    }
+
+    setVoiceErrorMsg(null);
+
+    // Request microphone permission if mediaDevices is available
+    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        // Release the audio tracks immediately since SpeechRecognition uses its own stream
+        stream.getTracks().forEach(track => track.stop());
+      } catch (err: any) {
+        console.warn('Microphone permission request error:', err);
+        setVoiceErrorMsg('ไม่ได้รับอนุญาตให้ใช้ไมโครโฟน โปรดอนุญาตสิทธิ์ Microphone ในการตั้งค่าเบราว์เซอร์ หรือเปิดแอปในหน้าต่างใหม่');
+        setIsListening(false);
+        return;
+      }
     }
 
     try {
@@ -56,18 +87,30 @@ export const ChatInput: React.FC<ChatInputProps> = ({
 
       recognition.onstart = () => {
         setIsListening(true);
+        setVoiceErrorMsg(null);
       };
 
       recognition.onresult = (event: any) => {
-        const transcript = event.results[0][0].transcript;
+        const transcript = event.results?.[0]?.[0]?.transcript;
         if (transcript) {
           setInputText(prev => (prev ? prev + ' ' + transcript : transcript));
         }
       };
 
       recognition.onerror = (event: any) => {
-        console.error('Speech recognition error:', event.error);
+        const errType = event.error;
+        console.warn('Speech recognition status:', errType);
         setIsListening(false);
+
+        if (errType === 'not-allowed' || errType === 'service-not-allowed') {
+          setVoiceErrorMsg('ไมโครโฟนถูกปิดกั้นหรือยังไม่ได้รับสิทธิ์ โปรดตรวจสอบการอนุญาตใช้งาน Microphone ในเบราว์เซอร์ หรือเปิดในแท็บใหม่');
+        } else if (errType === 'no-speech') {
+          // No speech detected, silently reset
+        } else if (errType === 'network') {
+          setVoiceErrorMsg('เกิดข้อผิดพลาดในการเชื่อมต่อเครือข่ายระบบเสียง');
+        } else if (errType !== 'aborted') {
+          setVoiceErrorMsg(`ไม่สามารถเปิดใช้งานไมโครโฟนได้ (${errType})`);
+        }
       };
 
       recognition.onend = () => {
@@ -76,9 +119,10 @@ export const ChatInput: React.FC<ChatInputProps> = ({
 
       recognitionRef.current = recognition;
       recognition.start();
-    } catch (e) {
-      console.error('Failed to start speech recognition', e);
+    } catch (e: any) {
+      console.warn('Failed to start speech recognition', e);
       setIsListening(false);
+      setVoiceErrorMsg('ไม่สามารถเปิดใช้งานระบบจดจำเสียงได้ โปรดลองใหม่อีกครั้ง');
     }
   };
 
@@ -108,6 +152,22 @@ export const ChatInput: React.FC<ChatInputProps> = ({
 
   return (
     <div id="chat-input-wrapper" className="w-full max-w-3xl mx-auto px-4 pb-4 pt-0 bg-gradient-to-t from-[#0b0d0e] via-[#0b0d0e] to-transparent">
+      {/* Voice Recognition Error Alert Banner */}
+      {voiceErrorMsg && (
+        <div className="mb-2.5 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex items-center justify-between gap-2 shadow-lg animate-in fade-in duration-200">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
+            <span>{voiceErrorMsg}</span>
+          </div>
+          <button
+            onClick={() => setVoiceErrorMsg(null)}
+            className="text-amber-400/80 hover:text-amber-200 p-0.5 rounded-md hover:bg-amber-500/20 transition-colors"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Quick Suggestion Chips (when in active chat) */}
       {showSuggestions && !isStreaming && (
         <div className="flex items-center gap-1.5 overflow-x-auto pb-2 mb-2 scrollbar-none no-scrollbar">

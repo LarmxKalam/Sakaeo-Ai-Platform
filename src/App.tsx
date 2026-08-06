@@ -5,6 +5,7 @@ import { ChatInput } from './components/ChatInput';
 import { TripPlannerModal } from './components/TripPlannerModal';
 import { KnowledgeBaseModal } from './components/KnowledgeBaseModal';
 import { SakaeoMapModal } from './components/SakaeoMapModal';
+import { PhotoGalleryModal } from './components/PhotoGalleryModal';
 import { ChatSession, ChatMessage, DistrictName, KnowledgeItem } from './types';
 import { streamClientGroundedChat } from './utils/clientAiService';
 import {
@@ -29,6 +30,8 @@ export function App() {
   const [isTripPlannerOpen, setIsTripPlannerOpen] = useState<boolean>(false);
   const [isKnowledgeBaseOpen, setIsKnowledgeBaseOpen] = useState<boolean>(false);
   const [isMapOpen, setIsMapOpen] = useState<boolean>(false);
+  const [isPhotoGalleryOpen, setIsPhotoGalleryOpen] = useState<boolean>(false);
+  const [galleryInitialPlaceId, setGalleryInitialPlaceId] = useState<string | undefined>(undefined);
   const [selectedMapPlace, setSelectedMapPlace] = useState<KnowledgeItem | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -404,6 +407,11 @@ export function App() {
     setIsMapOpen(true);
   };
 
+  const handleOpenPhotoGallery = (placeId?: string) => {
+    setGalleryInitialPlaceId(placeId);
+    setIsPhotoGalleryOpen(true);
+  };
+
   return (
     <div id="sakaeo-app-root" className="flex h-screen w-screen overflow-hidden bg-[#0b0d0e] text-[#ececec] font-sans antialiased">
       {/* Open WebUI styled Sidebar */}
@@ -423,6 +431,7 @@ export function App() {
         onOpenTripPlanner={() => setIsTripPlannerOpen(true)}
         onOpenKnowledgeBase={() => setIsKnowledgeBaseOpen(true)}
         onOpenMap={() => handleOpenMapWithPlace()}
+        onOpenPhotoGallery={() => handleOpenPhotoGallery()}
         isMobileOpen={isMobileSidebarOpen}
         onCloseMobile={() => setIsMobileSidebarOpen(false)}
       />
@@ -441,6 +450,7 @@ export function App() {
           onOpenTripPlanner={() => setIsTripPlannerOpen(true)}
           onOpenKnowledgeBase={() => setIsKnowledgeBaseOpen(true)}
           onOpenMap={place => handleOpenMapWithPlace(place)}
+          onOpenPhotoGallery={() => handleOpenPhotoGallery()}
         />
 
         {/* Input Bar */}
@@ -465,6 +475,7 @@ export function App() {
         isOpen={isKnowledgeBaseOpen}
         onClose={() => setIsKnowledgeBaseOpen(false)}
         onAskAboutPlace={prompt => handleSendMessage(prompt)}
+        onOpenPhotoGallery={placeId => handleOpenPhotoGallery(placeId)}
       />
 
       <SakaeoMapModal
@@ -472,6 +483,17 @@ export function App() {
         onClose={() => setIsMapOpen(false)}
         onSelectPlaceToChat={prompt => handleSendMessage(prompt)}
         selectedPlace={selectedMapPlace}
+      />
+
+      <PhotoGalleryModal
+        isOpen={isPhotoGalleryOpen}
+        onClose={() => setIsPhotoGalleryOpen(false)}
+        onSelectPlaceToChat={prompt => handleSendMessage(prompt)}
+        onOpenMapPlace={place => {
+          handleOpenMapWithPlace(place);
+          setIsPhotoGalleryOpen(false);
+        }}
+        initialPlaceId={galleryInitialPlaceId}
       />
     </div>
   );
