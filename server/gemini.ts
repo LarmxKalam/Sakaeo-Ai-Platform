@@ -3,13 +3,16 @@ import { isQueryAboutSakaeo, searchKnowledgeBase, formatRAGContextForPrompt } fr
 import { SAKAEO_KNOWLEDGE_BASE } from '../src/data/sakaeoKnowledge.js';
 import { ChatMessage, DistrictName, KnowledgeItem, TripPlan } from '../src/types.js';
 
-// Prioritized model chain to handle 503 Service Unavailable / high demand spikes gracefully
+// Prioritized model chain to handle 503 Service Unavailable / 429 Rate Limit / high demand spikes gracefully
 const CANDIDATE_MODELS = [
   'gemini-3.6-flash',
-  'gemini-flash-latest',
   'gemini-3.1-flash-lite',
-  'gemini-2.5-flash'
+  'gemini-flash-latest'
 ];
+
+// Maximum retry attempts per model before switching to the next candidate model
+const MAX_RETRIES_PER_MODEL = 2;
+const REQUEST_TIMEOUT_MS = 15000;
 
 let aiClient: GoogleGenAI | null = null;
 
@@ -17,7 +20,7 @@ export function getGeminiClient(): GoogleGenAI {
   if (!aiClient) {
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
-      console.warn('⚠️ GEMINI_API_KEY is not set. Gemini calls will fail without API key.');
+      console.warn('⚠️ [Gemini Config] GEMINI_API_KEY is not set. Will use high-precision local RAG fallback engine.');
     }
     aiClient = new GoogleGenAI({
       apiKey: apiKey || '',
@@ -29,6 +32,38 @@ export function getGeminiClient(): GoogleGenAI {
     });
   }
   return aiClient;
+}
+
+/**
+ * Exponential backoff delay with jitter
+ */
+function sleepWithJitter(attempt: number): Promise<void> {
+  const baseMs = 500;
+  const backoff = Math.min(baseMs * Math.pow(2, attempt) + Math.random() * 250, 2500);
+  return new Promise(resolve => setTimeout(resolve, backoff));
+}
+
+/**
+ * Check if an error is transient (429 rate limit or 503 high demand/unavailable)
+ */
+function isTransientError(error: any): boolean {
+  if (!error) return false;
+  const msg = String(error?.message || error || '').toLowerCase();
+  const code = error?.code || error?.status || error?.statusCode;
+  return (
+    code === 429 ||
+    code === 503 ||
+    code === 504 ||
+    code === 500 ||
+    msg.includes('503') ||
+    msg.includes('429') ||
+    msg.includes('high demand') ||
+    msg.includes('quota') ||
+    msg.includes('unavailable') ||
+    msg.includes('rate limit') ||
+    msg.includes('resource_exhausted') ||
+    msg.includes('overloaded')
+  );
 }
 
 export const SAKAEO_SYSTEM_INSTRUCTION = `
@@ -193,41 +228,64 @@ ${ragContextText}
   let streamSucceeded = false;
   let fullText = '';
 
-  // Try candidate models in order (fallback chain for 503 / rate limit / unavailable)
+  // Iterate through candidate models (primary -> backup lite -> backup latest)
   for (const modelName of CANDIDATE_MODELS) {
-    try {
-      const responseStream = await ai.models.generateContentStream({
-        model: modelName,
-        contents,
-        config: {
-          systemInstruction: SAKAEO_SYSTEM_INSTRUCTION,
-          temperature: 0.7,
-          topP: 0.95,
-        }
-      });
+    if (streamSucceeded) break;
 
-      for await (const chunk of responseStream) {
-        const chunkText = chunk.text || '';
-        if (chunkText) {
-          fullText += chunkText;
-          onChunk(chunkText);
+    for (let attempt = 0; attempt < MAX_RETRIES_PER_MODEL; attempt++) {
+      try {
+        console.log(`[Gemini Stream] Attempting model: ${modelName} (Attempt ${attempt + 1}/${MAX_RETRIES_PER_MODEL})`);
+        
+        let chunkCount = 0;
+        let candidateText = '';
+
+        const responseStream = await ai.models.generateContentStream({
+          model: modelName,
+          contents,
+          config: {
+            systemInstruction: SAKAEO_SYSTEM_INSTRUCTION,
+            temperature: 0.7,
+            topP: 0.95,
+          }
+        });
+
+        for await (const chunk of responseStream) {
+          const chunkText = chunk.text || '';
+          if (chunkText) {
+            candidateText += chunkText;
+            chunkCount++;
+            onChunk(chunkText);
+          }
+        }
+
+        if (candidateText.trim().length > 0) {
+          fullText = candidateText;
+          streamSucceeded = true;
+          console.log(`[Gemini Stream] Successfully completed stream with ${modelName} (${chunkCount} chunks, ${fullText.length} chars)`);
+          break;
+        }
+      } catch (err: any) {
+        const isTransient = isTransientError(err);
+        console.error(`[Gemini Error] Model ${modelName} failed on attempt ${attempt + 1}:`, {
+          message: err?.message || String(err),
+          status: err?.status || err?.code,
+          isTransient
+        });
+
+        if (isTransient && attempt < MAX_RETRIES_PER_MODEL - 1) {
+          console.log(`[Gemini Backoff] Waiting before retry on ${modelName}...`);
+          await sleepWithJitter(attempt);
+        } else {
+          // Break to next candidate model
+          break;
         }
       }
-
-      if (fullText.trim().length > 0) {
-        streamSucceeded = true;
-        break; // Successfully completed with this model
-      }
-    } catch (err: any) {
-      console.warn(`Gemini Model ${modelName} encountered error (trying next fallback):`, err?.message || err);
-      // Wait a short backoff before attempting next candidate model
-      await new Promise(r => setTimeout(r, 200));
     }
   }
 
-  // If all Gemini remote models failed or returned 503, use our local Grounded Knowledge Engine
+  // If all Gemini remote models failed or returned 503 / 429, seamlessly activate the local Grounded Knowledge Engine
   if (!streamSucceeded || fullText.trim().length === 0) {
-    console.log('Utilizing local grounded knowledge synthesis fallback for user query');
+    console.warn('[Gemini Fallback] All remote Gemini model attempts exhausted or unavailable. Activating high-precision local Grounded Knowledge Base synthesis.');
     fullText = await generateLocalGroundedStream(userQuery, ragResult, onChunk);
   }
 
@@ -499,33 +557,46 @@ ${context}
 
   const ai = getGeminiClient();
 
-  // Try candidate models
+  // Try candidate models with retry
   for (const modelName of CANDIDATE_MODELS) {
-    try {
-      const response = await ai.models.generateContent({
-        model: modelName,
-        contents: prompt,
-        config: {
-          responseMimeType: 'application/json',
-          systemInstruction: SAKAEO_SYSTEM_INSTRUCTION,
-          temperature: 0.4
-        }
-      });
+    for (let attempt = 0; attempt < MAX_RETRIES_PER_MODEL; attempt++) {
+      try {
+        console.log(`[Gemini TripPlan] Requesting plan from model: ${modelName} (Attempt ${attempt + 1})`);
+        const response = await ai.models.generateContent({
+          model: modelName,
+          contents: prompt,
+          config: {
+            responseMimeType: 'application/json',
+            systemInstruction: SAKAEO_SYSTEM_INSTRUCTION,
+            temperature: 0.4
+          }
+        });
 
-      const responseText = response.text || '';
-      if (responseText.trim()) {
-        const parsed = JSON.parse(responseText) as TripPlan;
-        if (parsed.title && parsed.itinerary) {
-          return parsed;
+        const responseText = response.text || '';
+        if (responseText.trim()) {
+          const parsed = JSON.parse(responseText) as TripPlan;
+          if (parsed.title && parsed.itinerary && Array.isArray(parsed.itinerary)) {
+            console.log(`[Gemini TripPlan] Successfully generated structured trip plan using ${modelName}`);
+            return parsed;
+          }
+        }
+      } catch (e: any) {
+        const isTransient = isTransientError(e);
+        console.error(`[Gemini TripPlan Error] Model ${modelName} attempt ${attempt + 1} failed:`, {
+          message: e?.message || String(e),
+          isTransient
+        });
+        if (isTransient && attempt < MAX_RETRIES_PER_MODEL - 1) {
+          await sleepWithJitter(attempt);
+        } else {
+          break;
         }
       }
-    } catch (e: any) {
-      console.warn(`Trip plan generation with ${modelName} encountered error:`, e?.message || e);
     }
   }
 
   // Fallback to grounded synthesized trip plan
-  console.log('Using local fallback trip plan for days:', days);
+  console.warn('[Gemini TripPlan Fallback] Remote models unavailable or rate-limited. Synthesizing high-quality trip plan from local Grounded Knowledge Base.');
   return generateLocalFallbackTripPlan(days, style, startPoint, budgetTier);
 }
 

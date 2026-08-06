@@ -6,6 +6,7 @@ import { TripPlannerModal } from './components/TripPlannerModal';
 import { KnowledgeBaseModal } from './components/KnowledgeBaseModal';
 import { SakaeoMapModal } from './components/SakaeoMapModal';
 import { ChatSession, ChatMessage, DistrictName, KnowledgeItem } from './types';
+import { streamClientGroundedChat } from './utils/clientAiService';
 import {
   createNewSession,
   loadStoredSessions,
@@ -222,94 +223,134 @@ export function App() {
     abortControllerRef.current = controller;
 
     try {
-      const response = await fetch('/api/chat', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          messages: [...activeSession.messages, userMessage],
-          districtFilter,
-        }),
-        signal: controller.signal,
-      });
+      let apiSucceeded = false;
+      try {
+        const response = await fetch('/api/chat', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            messages: [...activeSession.messages, userMessage],
+            districtFilter,
+          }),
+          signal: controller.signal,
+        });
 
-      if (!response.ok || !response.body) {
-        throw new Error(`Server returned ${response.status}: ${response.statusText}`);
-      }
+        if (response.ok && response.body) {
+          const reader = response.body.getReader();
+          const decoder = new TextDecoder('utf-8');
+          let streamedContent = '';
+          let buffer = '';
 
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder('utf-8');
-      let streamedContent = '';
-      let sources: KnowledgeItem[] = [];
-      let confidenceScore = 98;
-      let category = 'attraction';
-      let lastUpdated = new Date().toISOString().split('T')[0];
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
 
-      let buffer = '';
+            buffer += decoder.decode(value, { stream: true });
+            const lines = buffer.split('\n\n');
+            buffer = lines.pop() || '';
 
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
+            for (const line of lines) {
+              const trimmed = line.trim();
+              if (trimmed.startsWith('data: ')) {
+                try {
+                  const data = JSON.parse(trimmed.slice(6));
 
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n\n');
-        buffer = lines.pop() || '';
-
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (trimmed.startsWith('data: ')) {
-            try {
-              const data = JSON.parse(trimmed.slice(6));
-
-              if (data.type === 'chunk') {
-                streamedContent += data.text;
-                // Update active assistant message chunk
-                setSessions(prev =>
-                  prev.map(s => {
-                    if (s.id !== activeSession.id) return s;
-                    const msgs = s.messages.map(m => {
-                      if (m.id === assistantMessageId) {
-                        return { ...m, content: streamedContent };
-                      }
-                      return m;
-                    });
-                    return { ...s, messages: msgs, updatedAt: Date.now() };
-                  })
-                );
-              } else if (data.type === 'done') {
-                sources = data.sources || [];
-                confidenceScore = data.confidenceScore || 98;
-                category = data.category || 'attraction';
-                lastUpdated = data.lastUpdated || new Date().toISOString().split('T')[0];
-
-                setSessions(prev =>
-                  prev.map(s => {
-                    if (s.id !== activeSession.id) return s;
-                    const msgs = s.messages.map(m => {
-                      if (m.id === assistantMessageId) {
-                        return {
-                          ...m,
-                          content: streamedContent || data.fullText,
-                          sources,
-                          confidenceScore,
-                          category,
-                          lastUpdated,
-                        };
-                      }
-                      return m;
-                    });
-                    return { ...s, messages: msgs, updatedAt: Date.now() };
-                  })
-                );
-              } else if (data.type === 'error') {
-                throw new Error(data.error);
+                  if (data.type === 'chunk') {
+                    streamedContent += data.text;
+                    setSessions(prev =>
+                      prev.map(s => {
+                        if (s.id !== activeSession.id) return s;
+                        const msgs = s.messages.map(m => {
+                          if (m.id === assistantMessageId) {
+                            return { ...m, content: streamedContent };
+                          }
+                          return m;
+                        });
+                        return { ...s, messages: msgs, updatedAt: Date.now() };
+                      })
+                    );
+                  } else if (data.type === 'done') {
+                    setSessions(prev =>
+                      prev.map(s => {
+                        if (s.id !== activeSession.id) return s;
+                        const msgs = s.messages.map(m => {
+                          if (m.id === assistantMessageId) {
+                            return {
+                              ...m,
+                              content: streamedContent || data.fullText,
+                              sources: data.sources || [],
+                              confidenceScore: data.confidenceScore || 98,
+                              category: data.category || 'attraction',
+                              lastUpdated: data.lastUpdated || new Date().toISOString().split('T')[0],
+                            };
+                          }
+                          return m;
+                        });
+                        return { ...s, messages: msgs, updatedAt: Date.now() };
+                      })
+                    );
+                    apiSucceeded = true;
+                  } else if (data.type === 'error') {
+                    console.warn('Backend returned SSE error:', data.error);
+                  }
+                } catch (e: any) {
+                  console.warn('Error parsing SSE chunk:', e);
+                }
               }
-            } catch (e: any) {
-              console.warn('Error parsing SSE chunk:', e);
             }
           }
         }
+      } catch (fetchErr: any) {
+        if (fetchErr.name === 'AbortError') throw fetchErr;
+        console.warn('Backend /api/chat not reachable or failed, using client-side grounded guide engine:', fetchErr);
+      }
+
+      // If backend API did not complete (e.g. Vercel static deployment, missing backend, or network error), use client engine
+      if (!apiSucceeded) {
+        let clientStreamedContent = '';
+        await streamClientGroundedChat({
+          userQuery: text.trim(),
+          districtFilter,
+          signal: controller.signal,
+          onChunk: (chunk: string) => {
+            clientStreamedContent += chunk;
+            setSessions(prev =>
+              prev.map(s => {
+                if (s.id !== activeSession.id) return s;
+                const msgs = s.messages.map(m => {
+                  if (m.id === assistantMessageId) {
+                    return { ...m, content: clientStreamedContent };
+                  }
+                  return m;
+                });
+                return { ...s, messages: msgs, updatedAt: Date.now() };
+              })
+            );
+          },
+          onDone: (result) => {
+            setSessions(prev =>
+              prev.map(s => {
+                if (s.id !== activeSession.id) return s;
+                const msgs = s.messages.map(m => {
+                  if (m.id === assistantMessageId) {
+                    return {
+                      ...m,
+                      content: clientStreamedContent || result.fullText,
+                      sources: result.sources,
+                      confidenceScore: result.confidenceScore,
+                      category: result.category,
+                      lastUpdated: result.lastUpdated,
+                    };
+                  }
+                  return m;
+                });
+                return { ...s, messages: msgs, updatedAt: Date.now() };
+              })
+            );
+          }
+        });
       }
     } catch (err: any) {
       if (err.name === 'AbortError') {

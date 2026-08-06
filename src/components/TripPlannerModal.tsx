@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { TripPlan } from '../types';
+import { generateClientTripPlan } from '../utils/clientAiService';
 import { Compass, Calendar, Sparkles, MapPin, Clock, DollarSign, ArrowRight, CheckCircle, Send, X, AlertCircle, RefreshCw } from 'lucide-react';
 
 interface TripPlannerModalProps {
@@ -38,22 +39,39 @@ export const TripPlannerModal: React.FC<TripPlannerModalProps> = ({
     setErrorMsg(null);
 
     try {
-      const response = await fetch('/api/plan-trip', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      let planGenerated = false;
+      try {
+        const response = await fetch('/api/plan-trip', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            days,
+            style: `${style} ${customPreferences ? `(ความต้องการพิเศษ: ${customPreferences})` : ''}`,
+            startPoint,
+            budgetTier
+          })
+        });
+
+        if (response.ok) {
+          const data = await response.json();
+          if (data.success && data.tripPlan) {
+            setGeneratedPlan(data.tripPlan);
+            planGenerated = true;
+          }
+        }
+      } catch (backendErr) {
+        console.warn('Backend trip plan API not reachable, using client trip planner engine:', backendErr);
+      }
+
+      if (!planGenerated) {
+        // Use client-side grounded trip planner
+        const fallbackPlan = generateClientTripPlan(
           days,
-          style: `${style} ${customPreferences ? `(ความต้องการพิเศษ: ${customPreferences})` : ''}`,
+          `${style} ${customPreferences ? `(ความต้องการพิเศษ: ${customPreferences})` : ''}`,
           startPoint,
           budgetTier
-        })
-      });
-
-      const data = await response.json();
-      if (data.success && data.tripPlan) {
-        setGeneratedPlan(data.tripPlan);
-      } else {
-        throw new Error(data.error || 'ไม่สามารถสร้างแผนการเดินทางได้');
+        );
+        setGeneratedPlan(fallbackPlan);
       }
     } catch (err: any) {
       console.error('Failed to generate plan:', err);
